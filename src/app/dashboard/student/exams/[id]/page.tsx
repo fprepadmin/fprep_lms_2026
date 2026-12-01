@@ -5,11 +5,14 @@ import ExamSessionClient from './ExamSessionClient';
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ mode?: string }>;
 }
 
-export default async function ExamPage({ params }: PageProps) {
+export default async function ExamPage({ params, searchParams }: PageProps) {
   const resolvedParams = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : {};
   const examId = resolvedParams.id;
+  const initialMode = resolvedSearchParams?.mode === 'guided' ? 'guided' : 'practice';
 
   // 1. Kiểm tra xác thực của học sinh
   const cookieStore = await cookies();
@@ -29,11 +32,20 @@ export default async function ExamPage({ params }: PageProps) {
   }
 
   // 2. Lấy thông tin đề thi và các câu hỏi đi kèm
-  const { data: exam } = await supabaseAdmin
+  let { data: exam } = await supabaseAdmin
     .from('exams')
-    .select('*')
+    .select('*, subjects(name)')
     .eq('id', examId)
     .single();
+
+  if (!exam) {
+    const fallbackRes = await supabaseAdmin
+      .from('exams')
+      .select('*')
+      .eq('id', examId)
+      .single();
+    exam = fallbackRes.data;
+  }
 
   if (!exam) {
     redirect('/dashboard/student');
@@ -60,6 +72,7 @@ export default async function ExamPage({ params }: PageProps) {
         questions={questions || []} 
         studentId={studentId}
         previousResults={previousResults || []}
+        initialStudyMode={initialMode}
       />
     </div>
   );

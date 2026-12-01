@@ -245,6 +245,7 @@ export default function DashboardLayout({
   };
 
   const currentMenu = menuConfigs[user.role] || [];
+  const isStudent = user.role === 'student';
   
   const getRoleBadge = (role: string) => {
     switch (role) {
@@ -314,40 +315,65 @@ export default function DashboardLayout({
       )}
 
       {/* 1. TOP NAVIGATION BAR DÀNH CHO DESKTOP CHUẨN FPT AI LEARNING - FUTURE BLUE 2.0 */}
-      <header className={`hidden md:flex h-[72px] fixed ${isMaintenance ? 'top-8' : 'top-0'} left-0 right-0 z-40 px-4 sm:px-6 lg:px-8 select-none bg-white/95 dark:bg-[#0B1B55]/95 backdrop-blur-2xl border-b border-[#E2E8F0] dark:border-[#1B317A] shadow-[0_4px_20px_-4px_rgba(11,27,85,0.05)] transition-all`}>
+      <header className={`hidden md:flex h-[72px] fixed ${isMaintenance ? 'top-8' : 'top-0'} left-0 right-0 z-40 px-4 sm:px-6 lg:px-8 select-none backdrop-blur-2xl transition-all ${
+        isStudent
+          ? 'bg-gradient-to-r from-[#0B1B55] via-[#1746D1] to-[#087CFF] text-white border-b border-[#00DFFF]/35 shadow-[0_8px_30px_-6px_rgba(23,70,209,0.45)]'
+          : 'bg-white/95 dark:bg-[#0B1B55]/95 border-b border-[#E2E8F0] dark:border-[#1B317A] shadow-[0_4px_20px_-4px_rgba(11,27,85,0.05)]'
+      }`}>
         
         {/* Chỉ viền gradient phát sáng công nghệ sắc nét ở đỉnh */}
-        <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-[#0B1B55] via-[#1746D1] via-[#087CFF] to-[#00DFFF] shadow-[0_1px_10px_rgba(23,70,209,0.35)]" />
+        <div className={`absolute top-0 left-0 right-0 h-[2.5px] ${
+          isStudent
+            ? 'bg-gradient-to-r from-[#00DFFF] via-white/80 to-[#00DFFF] shadow-[0_1px_12px_rgba(0,223,255,0.65)]'
+            : 'bg-gradient-to-r from-[#0B1B55] via-[#1746D1] via-[#087CFF] to-[#00DFFF] shadow-[0_1px_10px_rgba(23,70,209,0.35)]'
+        }`} />
 
         <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-4 lg:gap-6">
           
           {/* Cụm Logo */}
           <div className="flex items-center gap-3 lg:gap-5">
-            <Link href="/" className="flex items-center group shrink-0">
+            <Link
+              href="/"
+              className={`flex items-center group shrink-0 ${
+                isStudent ? 'bg-white/95 px-2.5 py-1 rounded-xl shadow-sm ring-1 ring-white/40' : ''
+              }`}
+            >
               <img 
                 src="/logo_ngang.png" 
                 alt="FPREP Logo" 
-                className="h-9 w-auto object-contain transition-transform group-hover:scale-105 duration-200" 
+                className={`${isStudent ? 'h-8' : 'h-9'} w-auto object-contain transition-transform group-hover:scale-105 duration-200`} 
               />
             </Link>
             
-            <div className="h-5 w-px bg-border/70 hidden lg:block" />
+            <div className={`h-5 w-px hidden lg:block ${isStudent ? 'bg-white/25' : 'bg-border/70'}`} />
 
             {/* Menu Điều Hướng dạng Floating Dock cao cấp */}
-            <nav className="flex items-center gap-1 bg-[#F1F5F9]/80 dark:bg-[#061226]/80 p-1.5 rounded-2xl border border-[#E2E8F0] dark:border-blue-900/50 shadow-2xs backdrop-blur-md">
+            <nav className={`flex items-center gap-1 p-1.5 rounded-2xl backdrop-blur-md ${
+              isStudent
+                ? 'bg-[#06123B]/45 border border-white/20 shadow-inner'
+                : 'bg-[#F1F5F9]/80 dark:bg-[#061226]/80 border border-[#E2E8F0] dark:border-blue-900/50 shadow-2xs'
+            }`}>
               {currentMenu.map((item, idx) => {
                 const isActive = pathname === item.path;
                 return (
                   <Link
                     key={idx}
                     href={item.path}
-                    className={`whitespace-nowrap flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-[13px] font-extrabold transition-all duration-200 active:scale-95 ${
-                      isActive 
-                        ? 'bg-[#0B1B55] dark:bg-blue-600 text-white shadow-xs font-black' 
-                        : 'text-[#64748B] dark:text-slate-300 hover:text-[#14213D] hover:bg-white/80 dark:hover:bg-slate-800/60'
+                    className={`whitespace-nowrap flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-[13px] transition-all duration-200 active:scale-95 ${
+                      isStudent
+                        ? isActive
+                          ? 'bg-white text-[#0B1B55] shadow-[0_4px_14px_rgba(0,223,255,0.35)] font-black'
+                          : 'text-blue-50/90 hover:text-white hover:bg-white/15 font-bold'
+                        : isActive
+                          ? 'bg-[#0B1B55] dark:bg-blue-600 text-white shadow-xs font-black'
+                          : 'text-[#64748B] dark:text-slate-300 hover:text-[#14213D] hover:bg-white/80 dark:hover:bg-slate-800/60 font-extrabold'
                     }`}
                   >
-                    <span className={isActive ? 'text-[#00DFFF] dark:text-white' : 'text-[#64748B] dark:text-slate-400'}>
+                    <span className={
+                      isStudent
+                        ? (isActive ? 'text-[#1746D1]' : 'text-[#00DFFF]')
+                        : (isActive ? 'text-[#00DFFF] dark:text-white' : 'text-[#64748B] dark:text-slate-400')
+                    }>
                       {item.icon}
                     </span>
                     {item.name}
@@ -361,32 +387,44 @@ export default function DashboardLayout({
           <div className="flex items-center gap-2.5">
             
             {/* Gamification Capsule tinh gọn */}
-            {user?.role === 'student' && profileInfo && (
-              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-white dark:bg-[#071735]/95 border border-[#E2E8F0] dark:border-blue-800/60 shadow-2xs backdrop-blur-md">
-                <span className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-[#1746D1] to-[#087CFF] text-white font-black text-xs shadow-2xs">
+            {isStudent && profileInfo && (
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#06123B]/50 border border-amber-300/45 shadow-sm backdrop-blur-md whitespace-nowrap">
+                <span className="px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[#0B1B55] font-black text-xs shadow-2xs whitespace-nowrap">
                   Cấp {profileInfo.level ?? 1}
                 </span>
-                <span className="text-xs font-black text-[#14213D] dark:text-blue-100 font-ui">
-                  {(profileInfo.xp ?? 0).toLocaleString()} <span className="text-[10px] text-orange-500 font-extrabold">XP</span>
+                <span className="text-xs font-black text-white font-ui whitespace-nowrap">
+                  {(profileInfo.xp ?? 0).toLocaleString()} <span className="text-[10px] text-amber-300 font-extrabold">XP</span>
                 </span>
               </div>
             )}
 
             {/* User profile capsule tinh gọn */}
             {profileInfo && (
-              <div className="flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-2xl bg-white dark:bg-[#0c1e3d]/80 border border-[#E2E8F0] dark:border-blue-900/50 shadow-2xs hover:border-[#1746D1]/40 transition-all whitespace-nowrap">
+              <div className={`flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-2xl border shadow-2xs transition-all whitespace-nowrap ${
+                isStudent
+                  ? 'bg-white/12 border-white/25 hover:border-[#00DFFF]/70 backdrop-blur-md'
+                  : 'bg-white dark:bg-[#0c1e3d]/80 border-[#E2E8F0] dark:border-blue-900/50 hover:border-[#1746D1]/40'
+              }`}>
                 <div className="relative shrink-0">
-                  <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-[#0B1B55] via-[#1746D1] to-[#087CFF] text-white flex items-center justify-center font-black text-xs shadow-xs tracking-wider ring-2 ring-blue-500/20">
+                  <div className={`w-8 h-8 rounded-xl bg-gradient-to-tr from-[#0B1B55] via-[#1746D1] to-[#087CFF] text-white flex items-center justify-center font-black text-xs shadow-xs tracking-wider ${
+                    isStudent ? 'ring-2 ring-[#00DFFF]/50' : 'ring-2 ring-blue-500/20'
+                  }`}>
                     {profileInfo.fullName[0].toUpperCase()}
                   </div>
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#071328]" />
+                  <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ${
+                    isStudent ? 'ring-[#1239A8]' : 'ring-white dark:ring-[#071328]'
+                  }`} />
                 </div>
                 <div className="text-left leading-tight hidden lg:block">
-                  <span className="block font-black text-[13px] text-[#14213D] dark:text-white tracking-tight truncate max-w-[140px]">
+                  <span className={`block font-black text-[13px] tracking-tight truncate max-w-[140px] ${
+                    isStudent ? 'text-white' : 'text-[#14213D] dark:text-white'
+                  }`}>
                     {profileInfo.fullName}
                   </span>
-                  <span className="text-[11px] font-bold text-[#1746D1] dark:text-blue-400">
-                    {user.role === 'student' ? profileInfo.className : profileInfo.roleName}
+                  <span className={`text-[11px] font-bold ${
+                    isStudent ? 'text-[#00DFFF]' : 'text-[#1746D1] dark:text-blue-400'
+                  }`}>
+                    {isStudent ? profileInfo.className : profileInfo.roleName}
                   </span>
                 </div>
               </div>
@@ -395,16 +433,24 @@ export default function DashboardLayout({
             {/* Nút Đổi giao diện Sáng / Tối */}
             <button 
               onClick={toggleDarkMode}
-              className="w-9 h-9 rounded-xl flex items-center justify-center bg-white dark:bg-[#0c1e3d]/90 text-[#64748B] hover:text-[#14213D] hover:bg-slate-100 border border-[#E2E8F0] dark:border-blue-900/50 shadow-2xs transition-all duration-200 active:scale-95 shrink-0 cursor-pointer"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border shadow-2xs transition-all duration-200 active:scale-95 shrink-0 cursor-pointer ${
+                isStudent
+                  ? 'bg-white/12 border-white/25 text-white hover:bg-white/25 backdrop-blur-md'
+                  : 'bg-white dark:bg-[#0c1e3d]/90 text-[#64748B] hover:text-[#14213D] hover:bg-slate-100 border-[#E2E8F0] dark:border-blue-900/50'
+              }`}
               title="Đổi giao diện Sáng / Tối"
             >
-              {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+              {darkMode ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4" />}
             </button>
 
             {/* Nút Đăng xuất dạng icon tinh gọn */}
             <button
               onClick={handleLogout}
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 border border-[#E2E8F0] dark:border-blue-900/50 shadow-2xs transition-all duration-200 active:scale-95 shrink-0 cursor-pointer"
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border shadow-2xs transition-all duration-200 active:scale-95 shrink-0 cursor-pointer ${
+                isStudent
+                  ? 'bg-white/12 border-white/25 text-white hover:bg-rose-500/30 hover:border-rose-300/50 hover:text-rose-100 backdrop-blur-md'
+                  : 'text-[#64748B] hover:text-rose-600 hover:bg-rose-50 border-[#E2E8F0] dark:border-blue-900/50'
+              }`}
               title="Đăng xuất"
             >
               <LogOut className="h-4 w-4 shrink-0" />
@@ -414,20 +460,36 @@ export default function DashboardLayout({
       </header>
 
       {/* 2. HEADER DÀNH CHO MOBILE */}
-      <header className={`flex h-16 items-center justify-between px-4 md:hidden fixed ${isMaintenance ? 'top-8' : 'top-0'} left-0 right-0 z-40 shadow-xs bg-white/90 dark:bg-[#071328]/90 backdrop-blur-xl border-b border-border/80`}>
-        <button onClick={() => setSidebarOpen(true)} className="p-2 border border-border/80 rounded-xl bg-card shadow-2xs active:scale-95 transition-transform">
+      <header className={`flex h-16 items-center justify-between px-4 md:hidden fixed ${isMaintenance ? 'top-8' : 'top-0'} left-0 right-0 z-40 shadow-xs backdrop-blur-xl border-b ${
+        isStudent
+          ? 'bg-gradient-to-r from-[#0B1B55] via-[#1746D1] to-[#087CFF] text-white border-[#00DFFF]/35'
+          : 'bg-white/90 dark:bg-[#071328]/90 border-border/80'
+      }`}>
+        <button
+          onClick={() => setSidebarOpen(true)}
+          className={`p-2 border rounded-xl shadow-2xs active:scale-95 transition-transform ${
+            isStudent ? 'bg-white/15 border-white/25 text-white' : 'border-border/80 bg-card'
+          }`}
+        >
           <Menu className="h-5 w-5" />
         </button>
         
-        <Link href="/" className="flex items-center gap-1.5">
-          <img src="/logo_ngang.png" alt="FPREP Logo" className="h-9 w-auto object-contain" />
+        <Link
+          href="/"
+          className={`flex items-center gap-1.5 ${
+            isStudent ? 'bg-white/95 px-2.5 py-0.5 rounded-lg shadow-xs' : ''
+          }`}
+        >
+          <img src="/logo_ngang.png" alt="FPREP Logo" className={`${isStudent ? 'h-8' : 'h-9'} w-auto object-contain`} />
         </Link>
 
         <button 
           onClick={toggleDarkMode}
-          className="p-2 border border-border/80 rounded-xl bg-card shadow-2xs active:scale-95 transition-transform"
+          className={`p-2 border rounded-xl shadow-2xs active:scale-95 transition-transform ${
+            isStudent ? 'bg-white/15 border-white/25 text-white' : 'border-border/80 bg-card'
+          }`}
         >
-          {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-primary" />}
+          {darkMode ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className={`h-4 w-4 ${isStudent ? 'text-white' : 'text-primary'}`} />}
         </button>
       </header>
 

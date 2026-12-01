@@ -9,11 +9,13 @@ import {
   Minimize2, Flag, RotateCcw, BookOpen, AlertCircle,
   Eye, CheckSquare, XCircle, Send, ZoomIn, ZoomOut,
   SlidersHorizontal, ChevronRight, CornerDownRight,
-  ListFilter, LayoutGrid, Menu, History, Calendar
+  ListFilter, LayoutGrid, Menu, History, Calendar,
+  Lightbulb, Compass
 } from 'lucide-react';
 import { createSupabaseClient } from '@/lib/supabase';
 import MathRenderer from '@/components/MathRenderer';
 import { parseAndRepairJson } from '@/lib/jsonRepair';
+import { generateGuidedHint } from '@/lib/guidedHintHelper';
 
 interface Question {
   id: string;
@@ -42,6 +44,7 @@ interface ExamSessionClientProps {
   questions: Question[];
   studentId: string;
   previousResults?: any[];
+  initialStudyMode?: 'practice' | 'guided';
 }
 
 /**
@@ -248,11 +251,15 @@ interface QuestionCardProps {
   userAns: any;
   isFlagged: boolean;
   fontSizeClass: string;
+  isGuidedMode?: boolean;
+  isHintOpen?: boolean;
+  subjectName?: string;
   onSelectMcq: (qId: string, optKey: string) => void;
   onSelectTf: (qId: string, subKey: string, val: boolean) => void;
   onUpdateSaq: (qId: string, val: string) => void;
   onToggleFlag: (qId: string) => void;
   onClearAnswer: (qId: string) => void;
+  onToggleHint?: (qId: string) => void;
 }
 
 const QuestionCard = React.memo(function QuestionCard({
@@ -261,14 +268,22 @@ const QuestionCard = React.memo(function QuestionCard({
   userAns,
   isFlagged,
   fontSizeClass,
+  isGuidedMode = false,
+  isHintOpen = false,
+  subjectName,
   onSelectMcq,
   onSelectTf,
   onUpdateSaq,
   onToggleFlag,
-  onClearAnswer
+  onClearAnswer,
+  onToggleHint
 }: QuestionCardProps) {
   const qType = useMemo(() => getQuestionType(q), [q]);
   const opts = useMemo(() => parseOptions(q.options, qType), [q.options, qType]);
+  const guidedHint = useMemo(() => {
+    if (!isGuidedMode || !isHintOpen) return null;
+    return generateGuidedHint({ ...q, question_type: qType }, subjectName);
+  }, [isGuidedMode, isHintOpen, q, qType, subjectName]);
 
   return (
     <div 
@@ -295,6 +310,22 @@ const QuestionCard = React.memo(function QuestionCard({
         </div>
 
         <div className="flex items-center gap-2">
+          {isGuidedMode && onToggleHint && (
+            <button
+              type="button"
+              onClick={() => onToggleHint(q.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border touch-manipulation active:scale-95 ${
+                isHintOpen
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+              }`}
+              title="Xem gợi ý phương pháp & công thức (không hiển thị đáp án)"
+            >
+              <Lightbulb className="h-3.5 w-3.5" />
+              <span>{isHintOpen ? 'Ẩn gợi ý' : 'Gợi ý & Công thức'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onToggleFlag(q.id)}
@@ -469,6 +500,65 @@ const QuestionCard = React.memo(function QuestionCard({
           </div>
         </div>
       )}
+
+      {/* CHẾ ĐỘ 2: KHUNG GỢI Ý & CÔNG THỨC (KHÔNG HIỂN THỊ ĐÁP ÁN) */}
+      {isGuidedMode && isHintOpen && guidedHint && (
+        <div className="mt-4 p-4 sm:p-5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300/80 dark:border-amber-500/35 space-y-3.5 animate-fade-in">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 dark:border-amber-500/25 pb-2.5">
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-black text-xs sm:text-sm">
+              <Lightbulb className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>{guidedHint.topicLabel}</span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-500/30">
+              Chỉ gợi ý — Không có đáp án
+            </span>
+          </div>
+
+          {guidedHint.formulas.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+                Công thức trọng tâm:
+              </span>
+              <div className="space-y-1.5">
+                {guidedHint.formulas.map((formula, fIdx) => (
+                  <div
+                    key={fIdx}
+                    className="p-2.5 rounded-xl bg-white/80 dark:bg-background/60 border border-amber-200/70 dark:border-amber-500/20 text-xs sm:text-sm font-medium text-foreground"
+                  >
+                    <MathRenderer content={formula} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {guidedHint.hints.length > 0 && (
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+                Gợi ý hướng làm bài:
+              </span>
+              <ul className="space-y-1.5 pl-4 m-0 list-disc text-xs sm:text-sm font-medium text-foreground/90">
+                {guidedHint.hints.map((hint, hIdx) => (
+                  <li key={hIdx}>
+                    <MathRenderer content={hint} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {guidedHint.methodTip && (
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+                Định hướng bước đầu cho câu này:
+              </span>
+              <div className="p-3 rounded-xl bg-white/80 dark:bg-background/60 border border-amber-200/70 dark:border-amber-500/20 text-xs sm:text-sm font-medium text-foreground leading-relaxed">
+                <MathRenderer content={guidedHint.methodTip} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 });
@@ -477,7 +567,8 @@ export default function ExamSessionClient({
   exam,
   questions: initialQuestions,
   studentId,
-  previousResults = []
+  previousResults = [],
+  initialStudyMode = 'practice'
 }: ExamSessionClientProps) {
   const router = useRouter();
   const supabase = createSupabaseClient();
@@ -493,6 +584,8 @@ export default function ExamSessionClient({
   const part3Questions = useMemo(() => questions.filter(q => getQuestionType(q) === 'saq'), [questions]);
 
   // Trạng thái bài làm & chế độ xem
+  const [studyMode, setStudyMode] = useState<'practice' | 'guided'>(initialStudyMode);
+  const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
   const [viewMode, setViewMode] = useState<'focus' | 'list'>('focus');
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
@@ -640,6 +733,14 @@ export default function ExamSessionClient({
   // Đánh dấu câu hỏi cần xem lại
   const toggleFlag = useCallback((qId: string) => {
     setFlaggedQuestions(prev => ({
+      ...prev,
+      [qId]: !prev[qId]
+    }));
+  }, []);
+
+  // Bật/tắt gợi ý cho từng câu hỏi ở Chế độ 2
+  const toggleHint = useCallback((qId: string) => {
+    setOpenHints(prev => ({
       ...prev,
       [qId]: !prev[qId]
     }));
@@ -1277,6 +1378,32 @@ export default function ExamSessionClient({
             </button>
           </div>
 
+          {/* Bộ chọn 2 chế độ học: Luyện đề vs Có hướng dẫn */}
+          <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-xl border border-border">
+            <button
+              type="button"
+              onClick={() => setStudyMode('practice')}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                studyMode === 'practice' ? 'bg-primary text-white shadow-xs' : 'text-muted-foreground hover:text-foreground'
+              }`}
+              title="Chế độ 1: Luyện đề chuẩn"
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Luyện đề</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudyMode('guided')}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                studyMode === 'guided' ? 'bg-amber-500 text-white shadow-xs' : 'text-muted-foreground hover:text-foreground'
+              }`}
+              title="Chế độ 2: Luyện đề có hướng dẫn (Gợi ý & Công thức, không có đáp án)"
+            >
+              <Lightbulb className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Có hướng dẫn</span>
+            </button>
+          </div>
+
           {/* Nút chuyển đổi Focus Mode vs List Mode */}
           <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-xl border border-border">
             <button
@@ -1321,6 +1448,25 @@ export default function ExamSessionClient({
         
         {/* CỘT CHÍNH (COL-SPAN-8 / 9): NỘI DUNG BÀI LÀM */}
         <div className="lg:col-span-8 xl:col-span-9 space-y-6">
+
+          {/* Banner thông báo khi đang ở Chế độ 2: Luyện đề có hướng dẫn */}
+          {studyMode === 'guided' && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-500/40 rounded-2xl">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/25">
+                  <Lightbulb className="h-5 w-5" />
+                </div>
+                <div className="text-xs">
+                  <p className="font-extrabold text-amber-900 dark:text-amber-200 m-0">
+                    Chế độ 2: Luyện đề có hướng dẫn
+                  </p>
+                  <p className="text-amber-800/90 dark:text-amber-300/90 m-0 mt-0.5 font-medium">
+                    Nhấn <strong>&ldquo;Gợi ý &amp; Công thức&rdquo;</strong> ở từng câu hỏi để xem phương pháp giải và công thức trọng tâm (không hiển thị đáp án).
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
           
           {/* Thông báo bài đã từng nộp & nút xem lại lịch sử */}
           {previousResults && previousResults.length > 0 && (
@@ -1380,11 +1526,15 @@ export default function ExamSessionClient({
                 userAns={answers[activeQuestion.id]}
                 isFlagged={Boolean(flaggedQuestions[activeQuestion.id])}
                 fontSizeClass={fontSizeClass}
+                isGuidedMode={studyMode === 'guided'}
+                isHintOpen={Boolean(openHints[activeQuestion.id])}
+                subjectName={exam.subjects?.name}
                 onSelectMcq={handleSelectMcq}
                 onSelectTf={handleSelectTf}
                 onUpdateSaq={handleUpdateSaq}
                 onToggleFlag={toggleFlag}
                 onClearAnswer={handleClearAnswer}
+                onToggleHint={toggleHint}
               />
 
               {/* Thanh điều hướng câu trước / câu sau */}
@@ -1438,11 +1588,15 @@ export default function ExamSessionClient({
                         userAns={answers[q.id]}
                         isFlagged={Boolean(flaggedQuestions[q.id])}
                         fontSizeClass={fontSizeClass}
+                        isGuidedMode={studyMode === 'guided'}
+                        isHintOpen={Boolean(openHints[q.id])}
+                        subjectName={exam.subjects?.name}
                         onSelectMcq={handleSelectMcq}
                         onSelectTf={handleSelectTf}
                         onUpdateSaq={handleUpdateSaq}
                         onToggleFlag={toggleFlag}
                         onClearAnswer={handleClearAnswer}
+                        onToggleHint={toggleHint}
                       />
                     ))}
                   </div>
@@ -1468,11 +1622,15 @@ export default function ExamSessionClient({
                         userAns={answers[q.id]}
                         isFlagged={Boolean(flaggedQuestions[q.id])}
                         fontSizeClass={fontSizeClass}
+                        isGuidedMode={studyMode === 'guided'}
+                        isHintOpen={Boolean(openHints[q.id])}
+                        subjectName={exam.subjects?.name}
                         onSelectMcq={handleSelectMcq}
                         onSelectTf={handleSelectTf}
                         onUpdateSaq={handleUpdateSaq}
                         onToggleFlag={toggleFlag}
                         onClearAnswer={handleClearAnswer}
+                        onToggleHint={toggleHint}
                       />
                     ))}
                   </div>
@@ -1498,11 +1656,15 @@ export default function ExamSessionClient({
                         userAns={answers[q.id]}
                         isFlagged={Boolean(flaggedQuestions[q.id])}
                         fontSizeClass={fontSizeClass}
+                        isGuidedMode={studyMode === 'guided'}
+                        isHintOpen={Boolean(openHints[q.id])}
+                        subjectName={exam.subjects?.name}
                         onSelectMcq={handleSelectMcq}
                         onSelectTf={handleSelectTf}
                         onUpdateSaq={handleUpdateSaq}
                         onToggleFlag={toggleFlag}
                         onClearAnswer={handleClearAnswer}
+                        onToggleHint={toggleHint}
                       />
                     ))}
                   </div>

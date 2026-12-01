@@ -58,7 +58,7 @@ CÁC NGUYÊN TẮC BẮT BUỘC TUYỆT ĐỐI KHÔNG ĐƯỢC VI PHẠM (CRITIC
    - VỀ ĐÁP ÁN TRẢ LỜI NGẮN (type "saq"): BẮT BUỘC số thập phân dùng dấu phẩy "," theo chuẩn Bộ GD&ĐT Việt Nam (ví dụ: "10,1", "12,5", "-3,25"), TUYỆT ĐỐI KHÔNG DÙNG dấu chấm "." (không dùng "10.1", "12.5"). Cả trường "correct_answer" và câu kết luận trong "explanation" đều phải dùng dấu phẩy "," cho số thập phân.
    - Mọi công thức toán học PHẢI đặt trong cặp dấu $ cho công thức nội dòng (ví dụ: $y = f(x)$) hoặc $$ cho công thức độc lập.
    - Vector: \\overrightarrow{a}, \\overrightarrow{AB}, căn bậc hai: \\sqrt{...}, tích vô hướng: \\overrightarrow{a} \\cdot \\overrightarrow{b}.
-   - Trong chuỗi JSON, tất cả dấu gạch chéo ngược LaTeX phải được escape hợp lệ (ví dụ: "\\\\dfrac{1}{2}", "\\\\sqrt{3}", "\\\\overrightarrow{a}", "\\\\overrightarrow{AB}").
+   - Trong chuỗi JSON, dùng đúng 2 dấu gạch chéo ngược để escape cho 1 dấu \\ của LaTeX (ví dụ trong JSON là "\\\\dfrac{1}{2}", "\\\\sqrt{3}", "\\\\overrightarrow{AD}" để khi parse ra đúng là \\dfrac{1}{2}, \\sqrt{3}, \\overrightarrow{AD}; TUYỆT ĐỐI KHÔNG để dư thành \\\\overrightarrow{AD} sau khi parse).
 
 6. ĐỊNH DẠNG XUỐNG DÒNG DỄ ĐỌC TRONG LỜI GIẢI ("explanation"):
    - Các bước giải, lập luận phân tích PHẢI được ngắt dòng rõ ràng bằng ký tự xuống dòng \\n hoặc \\n\\n, không viết dồn thành một khối chữ đặc.
@@ -269,6 +269,8 @@ export default function ExamEditorModal({
   const [jsonInput, setJsonInput] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [aiBatchImages, setAiBatchImages] = useState<{ id: string; url: string; name: string }[]>([]);
+  const [isUploadingBatchImages, setIsUploadingBatchImages] = useState(false);
 
   // Modal Phân Bổ & Chia Điểm
   const [showPointModal, setShowPointModal] = useState(false);
@@ -292,6 +294,7 @@ export default function ExamEditorModal({
   const questionImageInputRef = useRef<HTMLInputElement>(null);
   const explanationImageInputRef = useRef<HTMLInputElement>(null);
   const optionImageInputRef = useRef<HTMLInputElement>(null);
+  const aiBatchImageInputRef = useRef<HTMLInputElement>(null);
   const targetOptionIdxRef = useRef<number>(0);
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -551,8 +554,54 @@ export default function ExamEditorModal({
     }
   };
 
+  const handleBatchAiImageFiles = async (files: File[]) => {
+    const imageFiles = files.filter(f => f.type.startsWith('image/'));
+    if (imageFiles.length === 0) return;
+
+    setIsUploadingBatchImages(true);
+    try {
+      const uploaded: { id: string; url: string; name: string }[] = [];
+      for (const file of imageFiles) {
+        const url = await uploadImageToCloudinary(file, 'fprep_exams', true);
+        uploaded.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url,
+          name: file.name || `Hinh-${aiBatchImages.length + uploaded.length + 1}`
+        });
+      }
+      setAiBatchImages(prev => [...prev, ...uploaded]);
+    } catch (err: any) {
+      alert('Không thể tải ảnh lên Cloudinary: ' + (err?.message || 'Lỗi không xác định'));
+    } finally {
+      setIsUploadingBatchImages(false);
+    }
+  };
+
+  const handleBatchAiImageInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length > 0) {
+      await handleBatchAiImageFiles(files);
+    }
+    if (aiBatchImageInputRef.current) aiBatchImageInputRef.current.value = '';
+  };
+
+  const handleBatchAiImagePaste = async (e: React.ClipboardEvent) => {
+    const pastedFile = getImageFromClipboardEvent(e);
+    if (pastedFile) {
+      e.preventDefault();
+      await handleBatchAiImageFiles([pastedFile]);
+    }
+  };
+
   const handleCopyPrompt = () => {
-    navigator.clipboard.writeText(AI_PROMPT_FPREP);
+    let promptText = AI_PROMPT_FPREP;
+    if (aiBatchImages.length > 0) {
+      const imageLines = aiBatchImages
+        .map((img, i) => `- Ảnh ${i + 1}: ![Hình vẽ đề bài](${img.url})`)
+        .join('\n');
+      promptText = `${AI_PROMPT_FPREP}\n\nDANH SÁCH HÌNH ẢNH ĐÃ TẢI LÊN SẴN (HÃY CHÈN ĐÚNG CÚ PHÁP MARKDOWN DƯỚI ĐÂY VÀO VỊ TRÍ TƯƠNG ỨNG TRONG "content", "options" HOẶC "explanation", KHÔNG DÙNG PLACEHOLDER [Hình vẽ] NỮA):\n${imageLines}`;
+    }
+    navigator.clipboard.writeText(promptText);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2500);
   };
@@ -623,17 +672,43 @@ export default function ExamEditorModal({
         });
       }
 
-      const enforceDfracAndMath = (str: any): string => {
+      let batchImgCursor = 0;
+      const replaceImagePlaceholders = (text: string, label: string = 'Hình vẽ đề bài'): string => {
+        if (!text) return text;
+        // 1. Chuyển placeholder có sẵn link ảnh [Hình vẽ: https://...] thành Markdown ảnh chuẩn
+        let out = text.replace(/\[(?:Hình vẽ|Đồ thị|Bảng biến thiên|Ảnh minh họa)[^\]]*?(https?:\/\/[^\s\]\)]+)[^\]]*\]/gi, (_m, url) => {
+          return `![${label}](${url})`;
+        });
+        // 2. Chuyển link ảnh Cloudinary trần (chưa nằm trong ![...](...)) thành Markdown ảnh chuẩn
+        out = out.replace(/(?<!\]\()(https?:\/\/res\.cloudinary\.com\/[^\s\)"'<>]+\.(?:webp|png|jpe?g|gif|svg))/gi, (url) => {
+          return `![${label}](${url})`;
+        });
+        // 3. Tự động thay thế lần lượt các placeholder [Hình vẽ...], [Đồ thị...], [Bảng biến thiên...] bằng ảnh đã tải sẵn
+        if (aiBatchImages.length > 0) {
+          out = out.replace(/\[(?:Hình vẽ|Đồ thị[^\]]*|Bảng biến thiên[^\]]*|Ảnh minh họa[^\]]*)(?::[^\]]*)?\]/gi, (match) => {
+            if (batchImgCursor < aiBatchImages.length) {
+              const imgUrl = aiBatchImages[batchImgCursor++].url;
+              return `![${label}](${imgUrl})`;
+            }
+            return match;
+          });
+        }
+        return out;
+      };
+
+      const enforceDfracAndMath = (str: any, label: string = 'Hình vẽ đề bài'): string => {
         if (!str || typeof str !== 'string') return String(str || '');
-        return str
+        const normalized = str
           .replace(/\\frac\b/g, '\\dfrac')
           .replace(/\\ne\b/g, '\\neq')
           .replace(/\\not\s*=/g, '\\neq')
           .replace(/\s*\/\s*=\s*/g, ' \\neq ')
           .replace(/\s*!=\s*/g, ' \\neq ')
           .replace(/\s*<>\s*/g, ' \\neq ')
+          .replace(/\\{2,}overrightarrow/g, '\\overrightarrow')
           .replace(/\\+vec\{([^}]+)\}/g, '\\overrightarrow{$1}')
           .replace(/\\+vec\s*([a-zA-Z0-9])/g, '\\overrightarrow{$1}');
+        return replaceImagePlaceholders(normalized, label);
       };
 
       const formattedQuestions: QuestionData[] = parsed.map((item: any, idx: number) => {
@@ -755,6 +830,7 @@ export default function ExamEditorModal({
       setActiveQuestionIdx(0);
       setShowAiModal(false);
       setJsonInput('');
+      setAiBatchImages([]);
       alert(`Đã tự động chuẩn hóa, tách bạch câu hỏi - đáp án và nạp thành công ${formattedQuestions.length} câu hỏi theo đúng thứ tự đề gốc!`);
     } catch (err: any) {
       alert('Không thể tự động phân tích JSON: ' + err.message);
@@ -1870,16 +1946,90 @@ export default function ExamEditorModal({
             </div>
 
             <div className="space-y-3 text-xs overflow-y-auto flex-1">
-              <div className="bg-purple-500/10 border border-purple-500/20 p-4 rounded-xl space-y-2">
+              <div className="bg-purple-500/10 border border-purple-500/20 p-4 rounded-xl space-y-2.5">
                 <p className="font-bold text-purple-700 dark:text-purple-300 m-0">
-                  Bước 1: Copy Prompt AI chuẩn hóa và dán vào ChatGPT / Gemini kèm nội dung đề thi của bạn:
+                  Bước 1: (Tùy chọn) Tải / Dán hàng loạt ảnh của đề thi lên trước, rồi sao chép Prompt AI:
                 </p>
+
+                {/* Vùng tải / dán nhiều ảnh lên Cloudinary tự động */}
+                <div
+                  onPaste={handleBatchAiImagePaste}
+                  tabIndex={0}
+                  className="p-3 rounded-xl border border-dashed border-purple-400/50 bg-background/80 space-y-2 focus:outline-none focus:ring-2 focus:ring-purple-500/40"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      Tải nhiều ảnh hoặc bấm vào đây rồi nhấn <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border font-mono text-[10px]">Ctrl+V</kbd> để dán ảnh chụp màn hình:
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        ref={aiBatchImageInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        onChange={handleBatchAiImageInput}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => aiBatchImageInputRef.current?.click()}
+                        disabled={isUploadingBatchImages}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Upload className="h-3 w-3" />
+                        <span>{isUploadingBatchImages ? 'Đang tải...' : 'Chọn nhiều ảnh'}</span>
+                      </button>
+                      {aiBatchImages.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setAiBatchImages([])}
+                          className="px-2 py-1 rounded-lg border border-border text-rose-500 hover:bg-rose-500/10 font-bold text-[11px]"
+                        >
+                          Xóa hết
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {aiBatchImages.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex flex-wrap gap-2">
+                        {aiBatchImages.map((img, i) => (
+                          <div key={img.id} className="relative group w-16 h-16 rounded-lg overflow-hidden border border-border bg-muted">
+                            <img src={img.url} alt={img.name} className="w-full h-full object-cover" />
+                            <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/70 text-white text-[9px] font-black">
+                              #{i + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setAiBatchImages(prev => prev.filter(item => item.id !== img.id))}
+                              className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                              title="Xóa ảnh này"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold m-0">
+                        ✓ Đã có {aiBatchImages.length} ảnh sẵn sàng! Khi sao chép Prompt sẽ tự động đính kèm link ảnh, và khi nạp JSON sẽ tự động thay thế vào các chỗ [Hình vẽ...] theo thứ tự #1, #2...
+                      </p>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   onClick={handleCopyPrompt}
                   className="px-3.5 py-2 rounded-xl bg-purple-600 text-white font-bold flex items-center gap-1.5 hover:opacity-90 transition-opacity shadow-xs text-xs"
                 >
                   {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copiedPrompt ? 'Đã sao chép Prompt!' : 'Sao chép Prompt AI Chuẩn'}</span>
+                  <span>
+                    {copiedPrompt
+                      ? 'Đã sao chép Prompt!'
+                      : aiBatchImages.length > 0
+                      ? `Sao chép Prompt AI (Kèm ${aiBatchImages.length} link ảnh)`
+                      : 'Sao chép Prompt AI Chuẩn'}
+                  </span>
                 </button>
               </div>
 

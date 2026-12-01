@@ -103,6 +103,7 @@ export function cleanMathContent(content: any): string {
       // Chuẩn hóa phân số
       .replace(/\\frac\b/g, '\\dfrac')
       // Chuẩn hóa vector
+      .replace(/\\{2,}overrightarrow/g, '\\overrightarrow')
       .replace(/\\+vec\{([^}]+)\}/g, '\\overrightarrow{$1}')
       .replace(/\\+vec\s*([a-zA-Z0-9])/g, '\\overrightarrow{$1}')
       // CHUẨN HÓA DẤU KHÁC (\neq):
@@ -124,6 +125,7 @@ export function cleanMathContent(content: any): string {
   text = parts.map((part, index) => {
     if (index % 2 === 1) return part;
     return part
+      .replace(/\\{2,}overrightarrow/g, '\\overrightarrow')
       .replace(/\\+vec\{([^}]+)\}/g, '$\\overrightarrow{$1}$')
       .replace(/\\+vec\s*([a-zA-Z0-9])/g, '$\\overrightarrow{$1}$')
       .replace(/\\(?:ne|neq)\b/g, '≠')

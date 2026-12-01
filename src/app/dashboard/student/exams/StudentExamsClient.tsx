@@ -5,7 +5,7 @@ import {
   ClipboardList, Award, Clock, ChevronRight, CheckCircle2, 
   ChevronDown, ChevronUp, BookOpen, Search, Sparkles,
   FileCheck, Target, Layers, ArrowRight, RotateCcw, Calendar, TrendingUp, Trophy,
-  History, Eye, FileText, Check, AlertCircle
+  History, Eye, FileText, Check, AlertCircle, Lightbulb
 } from 'lucide-react';
 import Link from 'next/link';
 import StudentSubmissionDetailModal from '@/components/exam/StudentSubmissionDetailModal';
@@ -86,6 +86,7 @@ export default function StudentExamsClient({
   const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>({});
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [inspectingSubmission, setInspectingSubmission] = useState<any | null>(null);
+  const [studyMode, setStudyMode] = useState<'practice' | 'guided'>('practice');
 
   // Toggle thu phóng Chương
   const toggleChapter = (chapterId: string) => {
@@ -230,12 +231,19 @@ export default function StudentExamsClient({
             )}
 
             <Link
-              href={`/dashboard/student/exams/${exam.id}`}
-              className={hasTaken 
+              href={`/dashboard/student/exams/${exam.id}${studyMode === 'guided' ? '?mode=guided' : ''}`}
+              className={studyMode === 'guided'
+                ? "px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-95 text-white shadow-xs text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                : hasTaken 
                 ? "px-2.5 py-1.5 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 dark:bg-slate-800 text-[#14213D] dark:text-white border border-[#E2E8F0] dark:border-slate-700 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer" 
                 : "px-4 py-1.5 rounded-xl bg-gradient-to-r from-[#0B1B55] to-[#1746D1] hover:opacity-95 text-white shadow-xs text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"}
             >
-              {hasTaken ? (
+              {studyMode === 'guided' ? (
+                <>
+                  <Lightbulb className="h-3.5 w-3.5" />
+                  <span>{hasTaken ? 'Ôn có gợi ý' : 'Luyện có hướng dẫn'}</span>
+                </>
+              ) : hasTaken ? (
                 <>
                   <RotateCcw className="h-3.5 w-3.5" /> Luyện lại
                 </>
@@ -355,6 +363,79 @@ export default function StudentExamsClient({
           <span>Xem Bảng Vàng</span>
           <ArrowRight className="h-3.5 w-3.5" />
         </Link>
+      </div>
+
+      {/* BỘ CHỌN 2 CHẾ ĐỘ HỌC TẬP CHO HỌC SINH */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setStudyMode('practice')}
+          className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
+            studyMode === 'practice'
+              ? 'bg-gradient-to-br from-[#0B1B55] via-[#1746D1] to-[#087CFF] border-[#087CFF] text-white shadow-md ring-2 ring-[#00DFFF]/35'
+              : 'bg-white dark:bg-[#0B1B55]/85 border-[#E2E8F0] dark:border-[#1B317A] hover:border-[#087CFF]/60 text-[#14213D] dark:text-white'
+          }`}
+        >
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+            studyMode === 'practice'
+              ? 'bg-white/15 border-white/25 text-[#00DFFF]'
+              : 'bg-blue-50 dark:bg-blue-500/15 border-blue-200 dark:border-blue-500/30 text-[#1746D1] dark:text-cyan-400'
+          }`}>
+            <ClipboardList className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-black uppercase tracking-wide">
+                Chế độ 1: Luyện đề chuẩn
+              </span>
+              {studyMode === 'practice' && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white text-[#0B1B55]">
+                  Đang chọn
+                </span>
+              )}
+            </div>
+            <p className={`text-xs font-medium m-0 mt-1 ${
+              studyMode === 'practice' ? 'text-blue-100/90' : 'text-[#64748B] dark:text-slate-400'
+            }`}>
+              Làm bài như phòng thi thật với đồng hồ đếm ngược, chấm điểm và xem đáp án sau khi nộp.
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStudyMode('guided')}
+          className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
+            studyMode === 'guided'
+              ? 'bg-gradient-to-br from-amber-500 via-orange-500 to-amber-600 border-amber-400 text-white shadow-md ring-2 ring-amber-300/50'
+              : 'bg-white dark:bg-[#0B1B55]/85 border-[#E2E8F0] dark:border-[#1B317A] hover:border-amber-400 text-[#14213D] dark:text-white'
+          }`}
+        >
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+            studyMode === 'guided'
+              ? 'bg-white/20 border-white/30 text-white'
+              : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-500/30 text-amber-600 dark:text-amber-400'
+          }`}>
+            <Lightbulb className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-black uppercase tracking-wide">
+                Chế độ 2: Luyện đề có hướng dẫn
+              </span>
+              {studyMode === 'guided' && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-white text-amber-700">
+                  Đang chọn
+                </span>
+              )}
+            </div>
+            <p className={`text-xs font-medium m-0 mt-1 ${
+              studyMode === 'guided' ? 'text-amber-50' : 'text-[#64748B] dark:text-slate-400'
+            }`}>
+              Hỗ trợ gợi ý phương pháp giải và công thức trọng tâm cho từng câu hỏi — không đưa ra đáp án.
+            </p>
+          </div>
+        </button>
       </div>
 
       {/* THANH TAB 9 PHÂN LOẠI ĐỀ THI CHUẨN FUTURE BLUE 2.0 */}
