@@ -240,6 +240,71 @@ export default function TeacherExamsClient({
     : assignments.map(a => a.classes).filter(Boolean);
 
   // Helper phân loại đề thi theo 9 nhóm chuyên biệt chuẩn FPREP
+  const EXAM_CATEGORY_META: Record<ExamCategory, { label: string; shortLabel: string; desc: string }> = {
+    all: { label: 'TẤT CẢ ĐỀ THI', shortLabel: 'Tất cả đề', desc: 'Toàn bộ ngân hàng đề thi phụ trách' },
+    topic: { label: 'LUYỆN THEO CHỦ ĐỀ', shortLabel: 'Theo chủ đề', desc: 'Luyện tập theo từng bài học & chủ đề' },
+    regular: { label: 'KT THƯỜNG XUYÊN', shortLabel: 'KT Thường xuyên', desc: 'Kiểm tra 15 phút, đánh giá thường xuyên' },
+    mid_term_1: { label: 'KT GIỮA KỲ 1', shortLabel: 'Giữa kỳ 1', desc: 'Đề kiểm tra giữa học kỳ 1' },
+    final_term_1: { label: 'KT CUỐI KỲ 1', shortLabel: 'Cuối kỳ 1', desc: 'Đề kiểm tra cuối học kỳ 1' },
+    mid_term_2: { label: 'KT GIỮA KỲ 2', shortLabel: 'Giữa kỳ 2', desc: 'Đề kiểm tra giữa học kỳ 2' },
+    final_term_2: { label: 'KT CUỐI KỲ 2', shortLabel: 'Cuối kỳ 2', desc: 'Đề kiểm tra cuối học kỳ 2' },
+    thptqg: { label: 'THI THỬ TỐT NGHIỆP', shortLabel: 'Thi thử THPT', desc: 'Bộ đề thi thử Tốt nghiệp THPT Quốc Gia' },
+    vsat: { label: 'KỲ THI V-SAT', shortLabel: 'Kỳ thi V-SAT', desc: 'Đề thi đánh giá năng lực đầu vào V-SAT' },
+    dgnl: { label: 'ĐGNL / TSA', shortLabel: 'ĐGNL / TSA', desc: 'Bộ đề ôn luyện Đánh giá Năng lực HSA, TSA' }
+  };
+
+  const getCategoryTheme = (id: string, isActive: boolean) => {
+    if (isActive) {
+      return {
+        card: 'bg-gradient-to-br from-[#0B1B55] via-[#1746D1] to-[#087CFF] border-[#087CFF] text-white shadow-lg shadow-blue-500/25 ring-2 ring-[#00DFFF]/40',
+        icon: 'bg-white/15 text-[#00DFFF] border-white/25',
+        badge: 'bg-white text-[#0B1B55] font-black shadow-2xs',
+        title: 'text-white',
+        desc: 'text-blue-100/90',
+        pill: 'bg-[#1746D1]/10 text-[#1746D1] border-[#1746D1]/25'
+      };
+    }
+    if (id === 'topic') {
+      return {
+        card: 'bg-white dark:bg-[#0B1B55]/90 border-[#E2E8F0] dark:border-[#1B317A] hover:border-emerald-400 hover:shadow-md shadow-sm',
+        icon: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-200/70 dark:border-emerald-500/30',
+        badge: 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/35',
+        title: 'text-[#14213D] dark:text-white',
+        desc: 'text-[#64748B] dark:text-slate-400',
+        pill: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+      };
+    }
+    if (id.includes('term') || id === 'regular') {
+      return {
+        card: 'bg-white dark:bg-[#0B1B55]/90 border-[#E2E8F0] dark:border-[#1B317A] hover:border-orange-400 hover:shadow-md shadow-sm',
+        icon: 'bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-200/70 dark:border-orange-500/30',
+        badge: 'bg-orange-50 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-500/35',
+        title: 'text-[#14213D] dark:text-white',
+        desc: 'text-[#64748B] dark:text-slate-400',
+        pill: 'bg-orange-50 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-500/30'
+      };
+    }
+    if (id === 'vsat' || id === 'dgnl') {
+      return {
+        card: 'bg-white dark:bg-[#0B1B55]/90 border-[#E2E8F0] dark:border-[#1B317A] hover:border-purple-400 hover:shadow-md shadow-sm',
+        icon: 'bg-purple-50 dark:bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-200/70 dark:border-purple-500/30',
+        badge: 'bg-purple-50 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-500/35',
+        title: 'text-[#14213D] dark:text-white',
+        desc: 'text-[#64748B] dark:text-slate-400',
+        pill: 'bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/30'
+      };
+    }
+    return {
+      card: 'bg-white dark:bg-[#0B1B55]/90 border-[#E2E8F0] dark:border-[#1B317A] hover:border-[#087CFF] hover:shadow-md shadow-sm',
+      icon: 'bg-blue-50 dark:bg-blue-500/15 text-[#1746D1] dark:text-cyan-400 border-blue-200/70 dark:border-cyan-500/30',
+      badge: 'bg-blue-50 dark:bg-blue-500/20 text-[#1746D1] dark:text-cyan-300 border border-blue-200 dark:border-cyan-500/35',
+      title: 'text-[#14213D] dark:text-white',
+      desc: 'text-[#64748B] dark:text-slate-400',
+      pill: 'bg-blue-50 dark:bg-blue-500/15 text-[#1746D1] dark:text-cyan-300 border-blue-200 dark:border-cyan-500/30'
+    };
+  };
+
+  // Helper phân loại đề thi theo 9 nhóm chuyên biệt chuẩn FPREP
   const getExamCategory = (exam: Exam): Exclude<ExamCategory, 'all'> => {
     const rawType = exam.exam_type;
     if (rawType) {
@@ -280,7 +345,7 @@ export default function TeacherExamsClient({
     return 'topic';
   };
 
-  // Lọc danh sách đề thi
+  // Lọc danh sách đề thi — sắp xếp mới nhất lên đầu
   const filteredExams = localExams.filter(exam => {
     const cat = getExamCategory(exam);
     if (activeCategory !== 'all' && cat !== activeCategory) {
@@ -303,6 +368,11 @@ export default function TeacherExamsClient({
       if (!matchTitle && !matchSub) return false;
     }
     return true;
+  }).sort((a, b) => {
+    // Đề mới nhất (created_at lớn hơn) xếp trước
+    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return tb - ta;
   });
 
   // Thống kê nhanh ngân hàng đề theo từng phân loại
@@ -1209,52 +1279,45 @@ export default function TeacherExamsClient({
       {mainTab === 'bank' && (
         <div className="space-y-6">
           
-          {/* 10 THẺ PHÂN LOẠI NGÂN HÀNG ĐỀ THI CHUYÊN BIỆT */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">
+          {/* 10 THẺ PHÂN LOẠI NGÂN HÀNG ĐỀ THI CHUYÊN BIỆT (ĐỒNG BỘ GIAO DIỆN HỌC SINH) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {[
-              { id: 'all', label: 'TẤT CẢ ĐỀ THI', count: stats.total, icon: <Layers className="h-4 w-4" /> },
-              { id: 'topic', label: 'ĐỀ LUYỆN THEO CHỦ ĐỀ', count: stats.topic, icon: <BookOpen className="h-4 w-4" /> },
-              { id: 'regular', label: 'KT THƯỜNG XUYÊN', count: stats.regular, icon: <Clock className="h-4 w-4" /> },
-              { id: 'mid_term_1', label: 'KT GIỮA KỲ 1', count: stats.mid_term_1, icon: <Calendar className="h-4 w-4" /> },
-              { id: 'final_term_1', label: 'KT CUỐI KỲ 1', count: stats.final_term_1, icon: <CheckCircle2 className="h-4 w-4" /> },
-              { id: 'mid_term_2', label: 'KT GIỮA KỲ 2', count: stats.mid_term_2, icon: <Calendar className="h-4 w-4" /> },
-              { id: 'final_term_2', label: 'KT CUỐI KỲ 2', count: stats.final_term_2, icon: <CheckCircle2 className="h-4 w-4" /> },
-              { id: 'thptqg', label: 'THI THỬ TỐT NGHIỆP', count: stats.thptqg, icon: <Award className="h-4 w-4" /> },
-              { id: 'vsat', label: 'KỲ THI V-SAT', count: stats.vsat, icon: <TrendingUp className="h-4 w-4" /> },
-              { id: 'dgnl', label: 'ĐGNL / TSA', count: stats.dgnl, icon: <Sparkles className="h-4 w-4" /> }
+              { id: 'all', count: stats.total, icon: <Layers className="h-4 w-4" /> },
+              { id: 'topic', count: stats.topic, icon: <BookOpen className="h-4 w-4" /> },
+              { id: 'regular', count: stats.regular, icon: <Clock className="h-4 w-4" /> },
+              { id: 'mid_term_1', count: stats.mid_term_1, icon: <Calendar className="h-4 w-4" /> },
+              { id: 'final_term_1', count: stats.final_term_1, icon: <CheckCircle2 className="h-4 w-4" /> },
+              { id: 'mid_term_2', count: stats.mid_term_2, icon: <Calendar className="h-4 w-4" /> },
+              { id: 'final_term_2', count: stats.final_term_2, icon: <CheckCircle2 className="h-4 w-4" /> },
+              { id: 'thptqg', count: stats.thptqg, icon: <Award className="h-4 w-4" /> },
+              { id: 'vsat', count: stats.vsat, icon: <TrendingUp className="h-4 w-4" /> },
+              { id: 'dgnl', count: stats.dgnl, icon: <Sparkles className="h-4 w-4" /> }
             ].map((cat) => {
               const isActive = activeCategory === cat.id;
+              const meta = EXAM_CATEGORY_META[cat.id as ExamCategory];
+              const themeStyle = getCategoryTheme(cat.id, isActive);
 
               return (
                 <button
                   key={cat.id}
                   onClick={() => setActiveCategory(cat.id as any)}
-                  className={`p-3.5 sm:p-4 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-2.5 cursor-pointer shadow-2xs group ${
-                    isActive 
-                      ? 'bg-gradient-to-r from-[#1746D1] to-[#087CFF] text-white border-transparent shadow-md shadow-blue-500/20' 
-                      : 'bg-white dark:bg-[#0B1B55]/80 border-[#E2E8F0] dark:border-[#1B317A] hover:border-[#087CFF] hover:bg-[#F8FAFC] dark:hover:bg-[#0D226B] text-[#14213D] dark:text-white'
-                  }`}
+                  className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-3 cursor-pointer hover:-translate-y-0.5 ${themeStyle.card}`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className={`p-1.5 sm:p-2 rounded-lg border transition-colors ${
-                      isActive 
-                        ? 'bg-white/20 text-white border-white/30' 
-                        : 'bg-[#1746D1]/10 text-[#1746D1] dark:bg-cyan-500/20 dark:text-cyan-400 border-[#1746D1]/20'
-                    }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className={`p-2 rounded-xl border ${themeStyle.icon}`}>
                       {cat.icon}
-                    </span>
-                    <span className={`text-lg sm:text-xl font-black font-heading ${
-                      isActive ? 'text-white' : 'text-[#1746D1] dark:text-cyan-400'
-                    }`}>
-                      {cat.count}
+                    </div>
+                    <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${themeStyle.badge}`}>
+                      {cat.count} đề
                     </span>
                   </div>
                   <div>
-                    <h4 className={`text-[11px] sm:text-xs font-black tracking-wider m-0 uppercase line-clamp-1 ${
-                      isActive ? 'text-white' : 'text-[#14213D] dark:text-slate-200 group-hover:text-[#1746D1] dark:group-hover:text-cyan-300'
-                    }`}>
-                      {cat.label}
-                    </h4>
+                    <span className={`block text-xs sm:text-[13px] font-extrabold tracking-tight ${themeStyle.title}`}>
+                      {meta.label}
+                    </span>
+                    <span className={`text-[11px] font-medium line-clamp-1 mt-0.5 block ${themeStyle.desc}`}>
+                      {meta.desc}
+                    </span>
                   </div>
                 </button>
               );
@@ -1391,6 +1454,15 @@ export default function TeacherExamsClient({
                           <span className="bg-[#1746D1]/10 text-[#1746D1] dark:bg-cyan-500/20 dark:text-cyan-300 border border-[#1746D1]/20 text-[10px] font-extrabold px-2 py-0.5 rounded-md">
                             {exam.subjects?.name || 'Môn học'}
                           </span>
+                          {(() => {
+                            const examCat = getExamCategory(exam);
+                            const catTheme = getCategoryTheme(examCat, false);
+                            return (
+                              <span className={`border text-[10px] font-extrabold px-2 py-0.5 rounded-md ${catTheme.pill}`}>
+                                {EXAM_CATEGORY_META[examCat]?.shortLabel || 'Đề thi'}
+                              </span>
+                            );
+                          })()}
                           <span className="bg-[#F1F5F9] dark:bg-[#0D226B] text-[#64748B] dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1B317A] text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                             <Clock className="h-3 w-3" /> {exam.duration_minutes} phút
                           </span>

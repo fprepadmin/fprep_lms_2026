@@ -40,7 +40,7 @@ export default function SubjectIcon({ name, className = 'h-5 w-5' }: SubjectIcon
   if (n.includes('địa') || n.includes('địa lí') || n.includes('địa lý')) {
     return <Compass className={className} />;
   }
-  if (n.includes('kinh tế') || n.includes('pháp luật') || n.includes('ktpl') || n.includes('gdcd')) {
+  if (n.includes('kinh tế') || n.includes('pháp luật') || n.includes('phát luật') || n.includes('gdkt') || n.includes('ktpl') || n.includes('gdcd')) {
     return <Scale className={className} />;
   }
   if (n.includes('công nghệ') || n.includes('cn')) {

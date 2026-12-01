@@ -5,7 +5,7 @@ import {
   Users, GraduationCap, Calendar, Mail, BookOpen, 
   FileText, CheckCircle2, Award, Clock,
   ArrowRight, Search, Bell, RotateCcw, AlertCircle, Send,
-  UserCheck, ShieldCheck, Sparkles, ChevronRight
+  UserCheck, ShieldCheck, Sparkles, ChevronRight, Trophy, Medal
 } from 'lucide-react';
 import Link from 'next/link';
 import { getSubjectColorTheme } from '@/lib/schoolUtils';
@@ -50,6 +50,7 @@ interface ClassroomClientProps {
   exams: Exam[];
   examAssignments?: any[];
   examResults: any[];
+  allClassExamResults?: any[];
   studentId: string;
   subjects?: { id: string; name: string }[];
 }
@@ -62,6 +63,7 @@ export default function ClassroomClient({
   exams,
   examAssignments = [],
   examResults,
+  allClassExamResults,
   studentId,
   subjects = []
 }: ClassroomClientProps) {
@@ -128,6 +130,52 @@ export default function ClassroomClient({
 
   // Tìm học sinh hiện tại
   const currentStudent = classmates.find(c => c.student_id === studentId);
+
+  // =====================================================================
+  // TOP 3 XẾP HẠNG THEO MÔN - tính từ examResults và classmates
+  // =====================================================================
+  // Lấy tất cả các môn học có bài thi
+  const subjectMap = new Map<string, string>(); // subjectId -> subjectName
+  exams.forEach(e => {
+    if (e.subject_id && e.subjects?.name) {
+      subjectMap.set(e.subject_id, e.subjects.name);
+    }
+  });
+
+  // Dùng allClassExamResults nếu có (toàn lớp), fallback về examResults (chỉ học sinh hiện tại)
+  const rankingSource = allClassExamResults && allClassExamResults.length > 0
+    ? allClassExamResults
+    : examResults;
+
+  // Tính điểm trung bình cao nhất mỗi học sinh theo từng môn (lấy điểm cao nhất cho mỗi bài)
+  const subjectRankings = Array.from(subjectMap.entries()).map(([subjectId, subjectName]) => {
+    const subjectExamIds = exams.filter(e => e.subject_id === subjectId).map(e => e.id);
+    
+    // Với mỗi học sinh, lấy tổng điểm cao nhất các bài thi trong môn này
+    const studentScores = classmates.map(mate => {
+      let totalScore = 0;
+      let countDone = 0;
+      subjectExamIds.forEach(examId => {
+        const results = rankingSource.filter((r: any) => r.exam_id === examId && r.student_id === mate.student_id);
+        if (results.length > 0) {
+          const best = Math.max(...results.map((r: any) => Number(r.score) || 0));
+          totalScore += best;
+          countDone++;
+        }
+      });
+      const avg = countDone > 0 ? totalScore / countDone : 0;
+      return { student: mate, avg, countDone };
+    }).filter(s => s.countDone > 0);
+
+    // Sắp xếp theo điểm trung bình giảm dần
+    studentScores.sort((a, b) => b.avg - a.avg);
+
+    return {
+      subjectId,
+      subjectName,
+      top3: studentScores.slice(0, 3),
+    };
+  }).filter(s => s.top3.length > 0);
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -311,6 +359,94 @@ export default function ClassroomClient({
                 </button>
               </div>
             </div>
+
+            {/* TOP 3 XẾP HẠNG THEO MÔN */}
+            {subjectRankings.length > 0 && (
+              <div className="rounded-2xl border border-amber-400/30 bg-gradient-to-br from-amber-50/60 via-card to-card dark:from-amber-900/10 p-5 space-y-4 shadow-xs">
+                <div className="flex items-center justify-between border-b border-amber-400/20 pb-3">
+                  <h3 className="font-extrabold text-sm flex items-center gap-2 text-foreground m-0">
+                    <Trophy className="h-4 w-4 text-amber-500" />
+                    Top 3 xếp hạng theo môn — Lớp {classInfo.name}
+                  </h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-400/30">
+                    Điểm TB cao nhất
+                  </span>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {subjectRankings.map(({ subjectId, subjectName, top3 }) => {
+                    const theme = getSubjectColorTheme(subjectName);
+                    const rankIcons = [
+                      { icon: '🥇', bg: 'bg-amber-400/20 border-amber-400/40', text: 'text-amber-600 dark:text-amber-400' },
+                      { icon: '🥈', bg: 'bg-slate-300/30 border-slate-400/30', text: 'text-slate-600 dark:text-slate-300' },
+                      { icon: '🥉', bg: 'bg-orange-300/20 border-orange-400/30', text: 'text-orange-600 dark:text-orange-400' },
+                    ];
+
+                    return (
+                      <div key={subjectId} className="rounded-xl border border-border bg-background p-3.5 space-y-2.5">
+                        {/* Tên môn */}
+                        <div className="flex items-center gap-2">
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold border ${theme.badgeBg} ${theme.badgeText} ${theme.badgeBorder}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${theme.dotColor}`} />
+                            {subjectName}
+                          </span>
+                        </div>
+
+                        {/* Danh sách top 3 */}
+                        <div className="space-y-1.5">
+                          {top3.map((entry, rank) => {
+                            const isMe = entry.student.student_id === studentId;
+                            const r = rankIcons[rank];
+                            const initial = (entry.student.full_name || 'H')
+                              .split(' ').slice(-1)[0].charAt(0).toUpperCase();
+
+                            return (
+                              <div
+                                key={entry.student.student_id}
+                                className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg border transition-all ${
+                                  isMe
+                                    ? 'bg-primary/10 border-primary/30 ring-1 ring-primary/20'
+                                    : `${r.bg}`
+                                }`}
+                              >
+                                {/* Hạng */}
+                                <span className="text-base w-6 text-center shrink-0">{r.icon}</span>
+
+                                {/* Avatar */}
+                                <div className={`h-7 w-7 rounded-full flex items-center justify-center font-black text-xs shrink-0 ${
+                                  isMe ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground border border-border'
+                                }`}>
+                                  {initial}
+                                </div>
+
+                                {/* Tên */}
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={`font-bold text-xs truncate ${isMe ? 'text-primary' : 'text-foreground'}`}>
+                                      {entry.student.full_name}
+                                    </span>
+                                    {isMe && (
+                                      <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground">Bạn</span>
+                                    )}
+                                  </div>
+                                  <span className="text-[10px] text-muted-foreground font-mono">{entry.student.mshs}</span>
+                                </div>
+
+                                {/* Điểm TB */}
+                                <div className={`text-right shrink-0 ${r.text}`}>
+                                  <span className="font-black text-sm font-mono">{entry.avg.toFixed(1)}</span>
+                                  <span className="text-[9px] font-bold block text-muted-foreground">{entry.countDone} bài</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* THÔNG BÁO LỚP HỌC */}
             <div className="rounded-2xl border border-border bg-card p-5 space-y-4 shadow-xs">

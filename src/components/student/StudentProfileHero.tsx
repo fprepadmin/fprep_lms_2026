@@ -8,6 +8,13 @@ import {
 import SubjectIcon from '@/components/student/SubjectIcon';
 import DailyQuote from '@/components/student/DailyQuote';
 import { getSubjectColorTheme } from '@/lib/schoolUtils';
+import {
+  buildElectiveCatalog,
+  isLiteratureSubjectName,
+  isMathSubjectName,
+  pickElectiveIdsWithDefaults,
+  resolveElectiveSubjectIds,
+} from '@/lib/electiveUtils';
 
 export interface GraduationSubjectOption {
   id: string;
@@ -37,27 +44,6 @@ export interface StudentProfileHeroProps {
   subjectStatsMap: Record<string, StudentSubjectExamStat>;
   initialAvatarUrl: string | null;
   initialElectiveIds: string[];
-}
-
-const FALLBACK_ELECTIVES: GraduationSubjectOption[] = [
-  { id: '__phys__', name: 'Vật lý', group_type: 'T' },
-  { id: '__chem__', name: 'Hóa học', group_type: 'T' },
-  { id: '__bio__', name: 'Sinh học', group_type: 'T' },
-  { id: '__eng__', name: 'Tiếng Anh', group_type: 'ENG' },
-  { id: '__hist__', name: 'Lịch sử', group_type: 'X' },
-  { id: '__geo__', name: 'Địa lý', group_type: 'X' },
-  { id: '__it__', name: 'Tin học', group_type: 'T' },
-  { id: '__gdktpl__', name: 'GDKT & PL', group_type: 'X' },
-];
-
-function isMathSubject(name: string) {
-  const n = (name || '').toLowerCase();
-  return n.includes('toán');
-}
-
-function isLiteratureSubject(name: string) {
-  const n = (name || '').toLowerCase();
-  return n.includes('ngữ văn') || n === 'văn' || n.includes('văn học');
 }
 
 /**
@@ -117,62 +103,37 @@ export default function StudentProfileHero({
   initialElectiveIds,
 }: StudentProfileHeroProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const migratedAliasRef = useRef(false);
   const storageKey = `fprep_student_profile_${studentId}`;
 
-  // Xác định 2 môn bắt buộc (Toán & Ngữ văn) và danh sách các môn tự chọn có sẵn
-  const { mathSubject, litSubject, electivePool } = useMemo(() => {
-    const dbMath = allSubjects.find((s) => isMathSubject(s.name));
-    const dbLit = allSubjects.find((s) => isLiteratureSubject(s.name));
+  // Xác định 2 môn bắt buộc (Toán & Ngữ văn) và danh sách các môn tự chọn đã gộp chuẩn
+  const { mathSubject, litSubject, electivePool, subjectById } = useMemo(() => {
+    const dbMath = allSubjects.find((s) => isMathSubjectName(s.name));
+    const dbLit = allSubjects.find((s) => isLiteratureSubjectName(s.name));
 
     const mathObj: GraduationSubjectOption = dbMath || { id: '__math__', name: 'Toán học', group_type: 'T' };
     const litObj: GraduationSubjectOption = dbLit || { id: '__lit__', name: 'Ngữ văn', group_type: 'X' };
 
-    const dbElectives = allSubjects.filter(
-      (s) => !isMathSubject(s.name) && !isLiteratureSubject(s.name)
-    );
-
-    // Gộp danh sách môn trong DB; nếu thiếu các môn thi TN chuẩn thì bổ sung không trùng tên
-    const pool: GraduationSubjectOption[] = [...dbElectives];
-    FALLBACK_ELECTIVES.forEach((fb) => {
-      const exists = pool.some(
-        (s) =>
-          s.name.toLowerCase().replace(/lí/g, 'lý') ===
-          fb.name.toLowerCase().replace(/lí/g, 'lý')
-      );
-      if (!exists) {
-        pool.push(fb);
-      }
-    });
-
-    return { mathSubject: mathObj, litSubject: litObj, electivePool: pool };
+    const catalog = buildElectiveCatalog(allSubjects);
+    return {
+      mathSubject: mathObj,
+      litSubject: litObj,
+      electivePool: catalog.electivePool,
+      subjectById: catalog.subjectById,
+    };
   }, [allSubjects]);
 
-  // Tính 2 môn tự chọn mặc định theo phân ban nếu học sinh chưa từng lưu
-  const defaultElectiveIds = useMemo(() => {
-    const validInitial = (initialElectiveIds || []).filter((id) =>
-      electivePool.some((s) => s.id === id)
-    );
-    if (validInitial.length === 2) return validInitial;
+  // Chuyển đổi các ID đã lưu (bao gồm GDKT & PL cũ -> Giáo dục kinh tế & phát luật) và giữ nguyên lựa chọn của HS
+  const resolvedInitialElectives = useMemo(
+    () => resolveElectiveSubjectIds(initialElectiveIds, subjectById),
+    [initialElectiveIds, subjectById]
+  );
 
-    const preferredOrder =
-      groupType === 'X'
-        ? ['tiếng anh', 'lịch sử', 'địa', 'gdkt']
-        : ['vật l', 'hóa', 'tiếng anh', 'sinh', 'tin'];
-
-    const picked: string[] = [...validInitial];
-    for (const kw of preferredOrder) {
-      if (picked.length >= 2) break;
-      const found = electivePool.find(
-        (s) => s.name.toLowerCase().includes(kw) && !picked.includes(s.id)
-      );
-      if (found) picked.push(found.id);
-    }
-    for (const s of electivePool) {
-      if (picked.length >= 2) break;
-      if (!picked.includes(s.id)) picked.push(s.id);
-    }
-    return picked.slice(0, 2);
-  }, [initialElectiveIds, electivePool, groupType]);
+  // Tính 2 môn tự chọn mặc định theo phân ban nếu học sinh chưa từng lưu đủ 2 môn
+  const defaultElectiveIds = useMemo(
+    () => pickElectiveIdsWithDefaults(resolvedInitialElectives, electivePool, groupType),
+    [resolvedInitialElectives, electivePool, groupType]
+  );
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl);
   const [selectedElectiveIds, setSelectedElectiveIds] = useState<string[]>(defaultElectiveIds);
@@ -181,6 +142,32 @@ export default function StudentProfileHero({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingElectives, setSavingElectives] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // Tự động đồng bộ & chuyển đổi ID cũ (như __gdktpl__) sang ID chuẩn của "Giáo dục kinh tế & phát luật"
+  useEffect(() => {
+    if (
+      !migratedAliasRef.current &&
+      Array.isArray(initialElectiveIds) &&
+      initialElectiveIds.length > 0 &&
+      defaultElectiveIds.length === 2
+    ) {
+      const hasChanged =
+        initialElectiveIds.length !== defaultElectiveIds.length ||
+        initialElectiveIds.some((id, idx) => id !== defaultElectiveIds[idx]);
+
+      if (hasChanged) {
+        migratedAliasRef.current = true;
+        persistLocal(initialAvatarUrl, defaultElectiveIds);
+        fetch('/api/student/profile-settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ elective_subject_ids: defaultElectiveIds }),
+        }).catch(() => {
+          // ignore background migration failure; client/admin vẫn tự ánh xạ chuẩn
+        });
+      }
+    }
+  }, [initialElectiveIds, defaultElectiveIds, initialAvatarUrl]);
 
   // Đồng bộ fallback từ localStorage nếu server chưa có dữ liệu
   useEffect(() => {
@@ -192,22 +179,27 @@ export default function StudentProfileHero({
         setAvatarUrl(cached.avatar_url);
       }
       if (
-        initialElectiveIds.length < 2 &&
+        resolvedInitialElectives.length < 2 &&
         Array.isArray(cached.elective_subject_ids) &&
-        cached.elective_subject_ids.length === 2
+        cached.elective_subject_ids.length > 0
       ) {
-        const valid = cached.elective_subject_ids.filter((id: string) =>
-          electivePool.some((s) => s.id === id)
-        );
-        if (valid.length === 2) {
-          setSelectedElectiveIds(valid);
-          setDraftElectiveIds(valid);
+        const resolvedCached = resolveElectiveSubjectIds(cached.elective_subject_ids, subjectById);
+        if (resolvedCached.length > 0) {
+          const nextCached = pickElectiveIdsWithDefaults(resolvedCached, electivePool, groupType);
+          setSelectedElectiveIds(nextCached);
+          setDraftElectiveIds(nextCached);
+          if (
+            nextCached.length !== cached.elective_subject_ids.length ||
+            nextCached.some((id, idx) => id !== cached.elective_subject_ids[idx])
+          ) {
+            persistLocal(cached.avatar_url || initialAvatarUrl || null, nextCached);
+          }
         }
       }
     } catch {
       // ignore localStorage errors
     }
-  }, [storageKey, initialAvatarUrl, initialElectiveIds, electivePool]);
+  }, [storageKey, initialAvatarUrl, resolvedInitialElectives, electivePool, subjectById, groupType]);
 
   const flashMessage = (msg: string) => {
     setStatusMessage(msg);

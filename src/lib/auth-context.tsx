@@ -1,7 +1,15 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { auth, googleProvider, signInWithPopup, signOut as firebaseSignOut } from './firebase';
+import {
+  auth,
+  googleProvider,
+  isSafariBrowser,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut as firebaseSignOut,
+} from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 
 export interface AuthUser {
@@ -75,7 +83,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     initSessionFromCookie();
 
-    // 2. Lắng nghe trạng thái đăng nhập Firebase
+    // 2. Xử lý kết quả Redirect (Safari/iOS) sau khi trang tải lại
+    const handleRedirectResult = async () => {
+      try {
+        const result = await getRedirectResult(auth);
+        if (result?.user) {
+          await syncSession(result.user);
+        }
+      } catch (err: any) {
+        // Bỏ qua nếu không có redirect result đang chờ
+        if (err?.code !== 'auth/no-current-user') {
+          console.warn('[AUTH REDIRECT] Lỗi xử lý redirect result:', err?.message || err);
+        }
+      }
+    };
+
+    handleRedirectResult();
+
+    // 3. Lắng nghe trạng thái đăng nhập Firebase
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       try {
         if (firebaseUser) {
@@ -101,13 +126,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithGoogle = async () => {
     setLoading(true);
     try {
+      if (isSafariBrowser()) {
+        // Safari / iOS WebKit: chặn IndexedDB trong popup → dùng Redirect thay thế
+        await signInWithRedirect(auth, googleProvider);
+        // Trình duyệt sẽ chuyển hướng ra ngoài → kết quả được xử lý ở handleRedirectResult() khi trang tải lại
+        return;
+      }
+
+      // Các trình duyệt khác (Chrome, Firefox, Edge trên desktop): dùng Popup
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
         await syncSession(result.user);
       }
     } catch (err: any) {
-      console.error('Lỗi khi mở popup Google OAuth:', err);
-      if (err.code !== 'auth/popup-closed-by-user' && err.code !== 'auth/cancelled-popup-request') {
+      console.error('Lỗi khi đăng nhập Google:', err);
+      const ignoredCodes = [
+        'auth/popup-closed-by-user',
+        'auth/cancelled-popup-request',
+        'auth/user-cancelled',
+      ];
+      if (!ignoredCodes.includes(err?.code)) {
+        // Thử fallback sang Redirect nếu Popup bị chặn (ví dụ: trình duyệt chặn popup)
+        const isPopupBlocked =
+          err?.code === 'auth/popup-blocked' ||
+          (err?.message || '').toLowerCase().includes('blocked') ||
+          (err?.message || '').toLowerCase().includes('database is closing') ||
+          (err?.message || '').toLowerCase().includes('indexeddb');
+
+        if (isPopupBlocked) {
+          console.warn('[AUTH] Popup bị chặn hoặc IndexedDB lỗi, chuyển sang Redirect flow...');
+          try {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          } catch (redirectErr: any) {
+            console.error('[AUTH] Redirect flow cũng thất bại:', redirectErr);
+          }
+        }
+
         alert('Không thể hoàn tất đăng nhập Google: ' + (err.message || 'Lỗi kết nối'));
       }
     } finally {

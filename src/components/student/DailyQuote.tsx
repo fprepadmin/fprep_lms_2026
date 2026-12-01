@@ -55,7 +55,7 @@ export default function DailyQuote({ className = '', compact = false }: { classN
           <Quote className="h-3 w-3" />
         </div>
         <p 
-          className={`italic truncate m-0 transition-opacity duration-300 text-[11px] ${compact ? '' : 'sm:text-xs'} text-[#052c65] dark:text-blue-100 font-medium ${
+          className={`italic m-0 transition-opacity duration-300 text-[11px] ${compact ? 'line-clamp-1' : 'sm:text-xs line-clamp-2'} text-[#052c65] dark:text-blue-100 font-medium leading-relaxed ${
             isFading ? 'opacity-0' : 'opacity-100'
           }`}
           title={MOTIVATIONAL_QUOTES[index]}

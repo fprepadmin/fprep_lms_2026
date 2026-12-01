@@ -70,7 +70,7 @@ export default async function TeacherExamsPage() {
     allChaptersRes,
     studentsRes
   ] = await Promise.all([
-    supabase.from('exams').select('*, subjects(*)').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
+    supabase.from('exams').select('*, subjects(*)').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]).order('created_at', { ascending: false }),
     supabase.from('chapters').select('*, lessons(*)').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
     supabase.from('student_details').select('*, classes(*)').in('class_id', teacherClassIds.length > 0 ? teacherClassIds : (isSystemAdmin && allClasses.length > 0 ? allClasses.map((c: any) => c.id) : [crypto.randomUUID()]))
   ]);

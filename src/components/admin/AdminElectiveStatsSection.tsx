@@ -9,37 +9,14 @@ import {
 } from 'lucide-react';
 import SubjectIcon from '@/components/student/SubjectIcon';
 import { sortClassesNaturally, getSubjectColorTheme } from '@/lib/schoolUtils';
+import {
+  buildElectiveCatalog,
+  ElectiveSubjectOption,
+  pickElectiveIdsWithDefaults,
+  resolveElectiveSubjectIds,
+} from '@/lib/electiveUtils';
 
-interface ElectiveSubjectItem {
-  id: string;
-  name: string;
-  group_type?: string;
-}
-
-const FALLBACK_ELECTIVES: ElectiveSubjectItem[] = [
-  { id: '__phys__', name: 'Vật lý', group_type: 'T' },
-  { id: '__chem__', name: 'Hóa học', group_type: 'T' },
-  { id: '__bio__', name: 'Sinh học', group_type: 'T' },
-  { id: '__eng__', name: 'Tiếng Anh', group_type: 'ENG' },
-  { id: '__hist__', name: 'Lịch sử', group_type: 'X' },
-  { id: '__geo__', name: 'Địa lý', group_type: 'X' },
-  { id: '__it__', name: 'Tin học', group_type: 'T' },
-  { id: '__gdktpl__', name: 'GDKT & PL', group_type: 'X' },
-];
-
-function isMathSubject(name: string) {
-  const n = (name || '').toLowerCase();
-  return n.includes('toán');
-}
-
-function isLiteratureSubject(name: string) {
-  const n = (name || '').toLowerCase();
-  return n.includes('ngữ văn') || n === 'văn' || n.includes('văn học');
-}
-
-function normalizeSubjectName(name: string) {
-  return (name || '').trim().toLowerCase().replace(/lí/g, 'lý');
-}
+type ElectiveSubjectItem = ElectiveSubjectOption;
 
 function isMockExamRecord(examObj: any): boolean {
   if (!examObj) return false;
@@ -200,40 +177,11 @@ export default function AdminElectiveStatsSection({
 
   const sortedClasses = useMemo(() => sortClassesNaturally(classes), [classes]);
 
-  // 1. Xây dựng danh mục các môn tự chọn (loại trừ Toán & Ngữ văn)
-  const { electivePool, subjectById } = useMemo(() => {
-    const dbElectives: ElectiveSubjectItem[] = subjects
-      .filter((s: any) => !isMathSubject(s.name) && !isLiteratureSubject(s.name))
-      .map((s: any) => ({
-        id: String(s.id),
-        name: String(s.name),
-        group_type: s.group_type,
-      }));
-
-    const pool: ElectiveSubjectItem[] = [...dbElectives];
-    FALLBACK_ELECTIVES.forEach((fb) => {
-      const exists = pool.some(
-        (s) => normalizeSubjectName(s.name) === normalizeSubjectName(fb.name)
-      );
-      if (!exists) {
-        pool.push(fb);
-      }
-    });
-
-    const map = new Map<string, ElectiveSubjectItem>();
-    pool.forEach((s) => map.set(s.id, s));
-    // Ánh xạ thêm các fallback ID sang môn thực trong DB nếu trùng tên
-    FALLBACK_ELECTIVES.forEach((fb) => {
-      if (!map.has(fb.id)) {
-        const matchedDb = pool.find(
-          (s) => normalizeSubjectName(s.name) === normalizeSubjectName(fb.name)
-        );
-        if (matchedDb) map.set(fb.id, matchedDb);
-      }
-    });
-
-    return { electivePool: pool, subjectById: map };
-  }, [subjects]);
+  // 1. Xây dựng danh mục các môn tự chọn đã gộp chuẩn (bao gồm GDKT & PL -> Giáo dục kinh tế & phát luật)
+  const { electivePool, subjectById, aliasToCanonicalId } = useMemo(
+    () => buildElectiveCatalog(subjects),
+    [subjects]
+  );
 
   // 2. Tra cứu lựa chọn 2 môn tự chọn mới nhất của từng học sinh từ audit_logs & student_details
   const explicitChoicesMap = useMemo(() => {
@@ -246,19 +194,12 @@ export default function AdminElectiveStatsSection({
         log?.target_id &&
         !map.has(log.target_id)
       ) {
-        const rawIds = log.new_values?.elective_subject_ids;
-        if (Array.isArray(rawIds)) {
-          const resolvedIds: string[] = [];
-          for (const rawId of rawIds) {
-            if (typeof rawId !== 'string' || !rawId.trim()) continue;
-            const mapped = subjectById.get(rawId.trim());
-            if (mapped && !resolvedIds.includes(mapped.id)) {
-              resolvedIds.push(mapped.id);
-            }
-          }
-          if (resolvedIds.length >= 2) {
-            map.set(log.target_id, resolvedIds.slice(0, 2));
-          }
+        const resolvedIds = resolveElectiveSubjectIds(
+          log.new_values?.elective_subject_ids,
+          subjectById
+        );
+        if (resolvedIds.length >= 1) {
+          map.set(log.target_id, resolvedIds);
         }
       }
     }
@@ -267,18 +208,12 @@ export default function AdminElectiveStatsSection({
     for (const st of studentDetails) {
       const sid = st?.student_id;
       if (!sid || map.has(sid)) continue;
-      if (Array.isArray(st.graduation_subjects) && st.graduation_subjects.length >= 2) {
-        const resolvedIds: string[] = [];
-        for (const rawId of st.graduation_subjects) {
-          if (typeof rawId !== 'string' || !rawId.trim()) continue;
-          const mapped = subjectById.get(rawId.trim());
-          if (mapped && !resolvedIds.includes(mapped.id)) {
-            resolvedIds.push(mapped.id);
-          }
-        }
-        if (resolvedIds.length >= 2) {
-          map.set(sid, resolvedIds.slice(0, 2));
-        }
+      const resolvedIds = resolveElectiveSubjectIds(
+        st.graduation_subjects,
+        subjectById
+      );
+      if (resolvedIds.length >= 1) {
+        map.set(sid, resolvedIds);
       }
     }
 
@@ -293,40 +228,20 @@ export default function AdminElectiveStatsSection({
     const classMap = new Map<string, any>();
     classes.forEach((c: any) => classMap.set(c.id, c));
 
-    const getDefaultPair = (grp: string): ElectiveSubjectItem[] => {
-      const preferred =
-        grp === 'X'
-          ? ['tiếng anh', 'lịch sử', 'địa', 'gdkt']
-          : ['vật l', 'hóa', 'tiếng anh', 'sinh', 'tin'];
-      const picked: ElectiveSubjectItem[] = [];
-      for (const kw of preferred) {
-        if (picked.length >= 2) break;
-        const found = electivePool.find(
-          (s) =>
-            normalizeSubjectName(s.name).includes(kw) &&
-            !picked.some((p) => p.id === s.id)
-        );
-        if (found) picked.push(found);
-      }
-      for (const s of electivePool) {
-        if (picked.length >= 2) break;
-        if (!picked.some((p) => p.id === s.id)) picked.push(s);
-      }
-      if (picked.length === 0) {
-        return FALLBACK_ELECTIVES.slice(0, 2);
-      }
-      if (picked.length === 1) {
-        const extra =
-          FALLBACK_ELECTIVES.find((f) => f.id !== picked[0].id) || picked[0];
-        return [picked[0], extra];
-      }
-      return picked.slice(0, 2);
+    const getDefaultPair = (
+      grp: string,
+      existingIds: string[] = []
+    ): ElectiveSubjectItem[] => {
+      const ids = pickElectiveIdsWithDefaults(existingIds, electivePool, grp);
+      return ids
+        .map((id) => subjectById.get(id))
+        .filter((item): item is ElectiveSubjectItem => Boolean(item));
     };
 
     const examById = new Map<string, any>();
     exams.forEach((e: any) => examById.set(e.id, e));
 
-    // Gom kết quả thi theo student_id
+    // Gom kết quả thi theo student_id (ánh xạ subject_id qua aliasToCanonicalId nếu có môn trùng)
     const resultsByStudent = new Map<
       string,
       Array<{ subjectId: string | null; score: number; isMock: boolean }>
@@ -337,7 +252,10 @@ export default function AdminElectiveStatsSection({
       const sid = r?.student_id;
       if (!sid) continue;
       const ex = examById.get(r.exam_id);
-      const subId = ex?.subject_id ? String(ex.subject_id) : null;
+      const rawSubId = ex?.subject_id ? String(ex.subject_id) : null;
+      const subId = rawSubId
+        ? aliasToCanonicalId.get(rawSubId) || rawSubId
+        : null;
       const isMock = isMockExamRecord(ex);
       const numScore = Number(r.score ?? 0);
 
@@ -391,21 +309,8 @@ export default function AdminElectiveStatsSection({
         (className.toUpperCase().includes('X') ? 'X' : 'T');
 
       const explicitIds = explicitChoicesMap.get(sid);
-      let isExplicit = false;
-      let pair: ElectiveSubjectItem[];
-
-      if (explicitIds && explicitIds.length >= 2) {
-        const s1 = subjectById.get(explicitIds[0]);
-        const s2 = subjectById.get(explicitIds[1]);
-        if (s1 && s2 && s1.id !== s2.id) {
-          pair = [s1, s2];
-          isExplicit = true;
-        } else {
-          pair = getDefaultPair(groupType);
-        }
-      } else {
-        pair = getDefaultPair(groupType);
-      }
+      const isExplicit = Boolean(explicitIds && explicitIds.length >= 1);
+      const pair = getDefaultPair(groupType, explicitIds || []);
 
       // Sắp xếp tên môn ổn định cho khóa Tổ hợp 2 môn (ví dụ: Hóa học + Vật lý == Vật lý + Hóa học)
       const sortedForCombo = [...pair].sort((a, b) =>

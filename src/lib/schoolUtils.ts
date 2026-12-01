@@ -347,7 +347,7 @@ export function getSubjectColorTheme(subjectName: string): SubjectTheme {
   }
 
   // 10. GIÁO DỤC KINH TẾ & PHÁP LUẬT / GDCD (Purple / Violet)
-  if (name.includes('kinh tế') || name.includes('pháp luật') || name.includes('ktpl') || name.includes('gdcd')) {
+  if (name.includes('kinh tế') || name.includes('pháp luật') || name.includes('phát luật') || name.includes('gdkt') || name.includes('ktpl') || name.includes('gdcd')) {
     return {
       badgeBg: 'bg-purple-500/10 dark:bg-purple-500/20',
       badgeText: 'text-purple-600 dark:text-purple-400',

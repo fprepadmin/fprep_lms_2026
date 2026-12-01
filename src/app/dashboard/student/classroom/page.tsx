@@ -59,7 +59,7 @@ export default async function ClassroomPage() {
     supabase.from('announcements').select('*').or(`target_type.eq.all,and(target_type.eq.individual,target_user_id.eq.${studentId}),target_type.is.null`).order('created_at', { ascending: false }),
     // Môn học thuộc ban
     supabase.from('subjects').select('id, name').in('group_type', groupType === 'X' ? ['X', 'ENG'] : ['T', 'ENG']),
-    // Kết quả thi
+    // Kết quả thi của học sinh hiện tại
     supabase.from('exam_results').select('*').eq('student_id', studentId)
   ]);
 
@@ -107,6 +107,21 @@ export default async function ClassroomPage() {
     exams = exData || [];
   }
 
+  // Lấy kết quả thi của toàn bộ học sinh trong lớp để tính Top 3 theo môn
+  const classmateIds = classmates.map((c: any) => c.student_id).filter(Boolean);
+  let allClassExamResults: any[] = examResults; // mặc định chỉ có của học sinh hiện tại
+  if (classmateIds.length > 0 && exams.length > 0) {
+    const examIds = exams.map((e: any) => e.id);
+    const { data: allRes } = await supabase
+      .from('exam_results')
+      .select('exam_id, student_id, score')
+      .in('student_id', classmateIds)
+      .in('exam_id', examIds);
+    if (allRes && allRes.length > 0) {
+      allClassExamResults = allRes;
+    }
+  }
+
   // Lấy ảnh nền cá nhân hóa của lớp học (từ classInfo hoặc audit_logs)
   let classBackgroundUrl = classInfo.background_url || '';
   if (!classBackgroundUrl) {
@@ -141,6 +156,7 @@ export default async function ClassroomPage() {
       exams={exams}
       examAssignments={[]}
       examResults={examResults}
+      allClassExamResults={allClassExamResults}
       studentId={studentId}
       subjects={subjects}
     />

@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut } from 'firebase/auth';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || 'AIzaSyBLk2Nv67CdWx0z9M_w_Ou96Fm7OyZzjoc',
@@ -20,5 +20,21 @@ googleProvider.setCustomParameters({
   prompt: 'select_account'
 });
 
-export { signInWithPopup, signOut };
+/**
+ * Phát hiện Safari / WebKit (bao gồm macOS Safari, iOS Safari, Chrome-on-iOS)
+ * vì các trình duyệt này chặn IndexedDB trong popup cross-origin → dùng Redirect flow thay thế
+ */
+export function isSafariBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = navigator.userAgent;
+  // Safari thuần: có "Safari" nhưng không có "Chrome" hay "CriOS" hay "FxiOS"
+  const isSafariUA = /Safari/.test(ua) && !/Chrome/.test(ua) && !/CriOS/.test(ua) && !/FxiOS/.test(ua);
+  // Chrome trên iOS cũng dùng WebKit nên cũng bị giới hạn tương tự
+  const isChromeOnIOS = /CriOS/.test(ua);
+  // Firefox trên iOS cũng dùng WebKit
+  const isFirefoxOnIOS = /FxiOS/.test(ua);
+  return isSafariUA || isChromeOnIOS || isFirefoxOnIOS;
+}
+
+export { signInWithPopup, signInWithRedirect, getRedirectResult, signOut };
 export default app;
