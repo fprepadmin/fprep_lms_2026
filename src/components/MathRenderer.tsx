@@ -12,6 +12,16 @@ interface MathRendererProps {
   className?: string;
 }
 
+// Danh sách lệnh LaTeX phổ biến để khôi phục trường hợp bị double-escape (\\Leftrightarrow -> \Leftrightarrow, \\begin -> \begin...)
+// Chỉ khớp số lượng dấu \ chẵn (2, 4...) ngay trước tên lệnh để không làm hỏng dấu xuống dòng \\ trước biến (\\y, \\z) hoặc \\\cmd (xuống dòng + \cmd)
+const DOUBLE_ESCAPED_LATEX_CMD_REGEX = /(?<!\\)(?:\\\\)+(?=(?:begin|end|left|right|big|Big|bigg|Bigg|langle|rangle|lfloor|rfloor|lceil|rceil|lbrace|rbrace|lvert|rvert|lVert|rVert|Leftrightarrow|leftrightarrow|Rightarrow|rightarrow|Leftarrow|leftarrow|Longleftarrow|Longrightarrow|Longleftrightarrow|iff|implies|impliedby|to|mapsto|nearrow|searrow|swarrow|nwarrow|uparrow|downarrow|updownarrow|dfrac|frac|tfrac|cfrac|sqrt|cdot|times|div|pm|mp|ast|star|circ|bullet|oplus|otimes|cap|cup|setminus|subset|subseteq|supset|supseteq|in|notin|ni|emptyset|varnothing|forall|exists|nexists|neg|lor|land|neq|ne|leq|le|geq|ge|approx|equiv|cong|sim|simeq|propto|perp|parallel|mid|nmid|not|lim|limits|nolimits|limsup|liminf|int|iint|iiint|oint|sum|prod|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|ln|log|lg|exp|max|min|sup|inf|arg|det|deg|dim|gcd|hom|ker|Pr|partial|nabla|infty|therefore|because|overrightarrow|overleftarrow|overleftrightarrow|vec|overline|underline|widehat|hat|widetilde|tilde|bar|dot|ddot|overset|underset|stackrel|boxed|cancel|bcancel|xcancel|phantom|text|textbf|textit|textrm|textsf|texttt|mathrm|mathbf|mathit|mathbb|mathcal|mathfrak|mathsf|mathtt|boldsymbol|bm|alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|varpi|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega|quad|qquad|hspace|vspace|angle|measuredangle|triangle|square|ell|hbar|Re|Im|wp|aleph|binom|dbinom|tbinom|choose|dots|ldots|cdots|vdots|ddots|AA)\b)/g;
+
+export function fixDoubleEscapedLatex(str: string): string {
+  return str
+    .replace(DOUBLE_ESCAPED_LATEX_CMD_REGEX, '\\')
+    .replace(/\\{4,}/g, '\\\\');
+}
+
 // Bộ nhớ đệm cache kết quả làm sạch công thức toán học giúp tăng tốc độ render x10 trên iPad/Mobile
 const mathCleanCache = new Map<string, string>();
 const MAX_CACHE_SIZE = 1500;
@@ -100,8 +110,15 @@ export function cleanMathContent(content: any): string {
       .replace(/[\b]\s*ar\b/g, ' \\bar ')
       .replace(/[\b]\s*egin\b/g, ' \\begin ')
       .replace(/[\b]\s*eta\b/g, ' \\beta ')
+      // Chuẩn hóa các lệnh LaTeX bị double-escape (\\Leftrightarrow, \\begin, \\end, \\\\...)
+      .replace(DOUBLE_ESCAPED_LATEX_CMD_REGEX, '\\')
+      .replace(/\\{4,}/g, '\\\\')
+      // Khôi phục chỉ số dưới bị escape thành \_ (ví dụ: s\_{12A} -> s_{12A})
+      .replace(/\\+_/g, '_')
       // Chuẩn hóa phân số
       .replace(/\\frac\b/g, '\\dfrac')
+      // Chuẩn hóa giới hạn (lim): luôn đặt cận dưới chữ lim như chuẩn SGK
+      .replace(/(?<![a-zA-Z])(?:\\+lim|(?<!\\)lim|\\(?:mathrm|text)\{lim\})\s*(?:\\(?:no)?limits\s*)?(?=[_^])/g, '\\lim\\limits')
       // Chuẩn hóa vector
       .replace(/\\{2,}overrightarrow/g, '\\overrightarrow')
       .replace(/\\+vec\{([^}]+)\}/g, '\\overrightarrow{$1}')

@@ -13,7 +13,6 @@ export interface GuidedHintResult {
   topicLabel: string;
   formulas: string[];
   hints: string[];
-  methodTip?: string;
 }
 
 interface KnowledgeRule {
@@ -59,9 +58,9 @@ const KNOWLEDGE_BANK: KnowledgeRule[] = [
     topicLabel: 'Đường tiệm cận của đồ thị',
     keywords: ['tiệm cận', 'tiệm cận đứng', 'tiệm cận ngang', 'tiệm cận xiên'],
     formulas: [
-      'Tiệm cận ngang: $y = y_0$ nếu $\\lim_{x \\to +\\infty} y = y_0$ hoặc $\\lim_{x \\to -\\infty} y = y_0$.',
-      'Tiệm cận đứng: $x = x_0$ nếu $\\lim_{x \\to x_0^+} y = \\pm\\infty$ hoặc $\\lim_{x \\to x_0^-} y = \\pm\\infty$.',
-      'Tiệm cận xiên $y = ax + b$: $a = \\lim_{x \\to \\pm\\infty} \\dfrac{f(x)}{x}$, $b = \\lim_{x \\to \\pm\\infty} [f(x) - ax]$.'
+      'Tiệm cận ngang: $y = y_0$ nếu $\\lim\\limits_{x \\to +\\infty} y = y_0$ hoặc $\\lim\\limits_{x \\to -\\infty} y = y_0$.',
+      'Tiệm cận đứng: $x = x_0$ nếu $\\lim\\limits_{x \\to x_0^+} y = \\pm\\infty$ hoặc $\\lim\\limits_{x \\to x_0^-} y = \\pm\\infty$.',
+      'Tiệm cận xiên $y = ax + b$: $a = \\lim\\limits_{x \\to \\pm\\infty} \\dfrac{f(x)}{x}$, $b = \\lim\\limits_{x \\to \\pm\\infty} [f(x) - ax]$.'
     ],
     hints: [
       'Kiểm tra tập xác định của mẫu số để khoanh vùng ứng viên tiệm cận đứng (lưu ý rút gọn nghiệm trùng với tử số nếu có).',
@@ -277,81 +276,6 @@ const KNOWLEDGE_BANK: KnowledgeRule[] = [
   }
 ];
 
-const ANSWER_SPOILER_LINE_PATTERNS: RegExp[] = [
-  /^\s*(?:suy\s+ra|vậy|do\s+đó|từ\s+đó|kết\s+luận|=>|→)?\s*(?:ta\s+)?(?:chọn|khoanh|đáp\s+án|đáp\s+số|kết\s+quả\s+là)\b/i,
-  /\b(?:chọn\s+(?:ngay\s+)?(?:đáp\s+án|phương\s+án)?\s*[A-D])\b/i,
-  /\bđáp\s+án\s*(?:đúng|chuẩn)?\s*(?:là|:)\s*[A-D0-9,.\-]+/i,
-  /\b(?:giá\s+trị|kết\s+quả|số)\s+cần\s+điền\b/i,
-  /(?:->|=>|→)\s*(?:đúng|sai)\s*\.?$/i,
-  /\blà\s+mệnh\s+đề\s+(?:đúng|sai)\b/i,
-  /^\s*[a-d]\)\s*.*(?:đúng|sai)\s*\.?$/i
-];
-
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Loại bỏ hoàn toàn mọi dấu hiệu tiết lộ đáp án từ trường explanation (nếu có),
- * chỉ giữ lại tối đa 2 dòng gợi ý phương pháp/bước thiết lập ban đầu.
- */
-function sanitizeExplanationToHint(q: GuidedQuestionInput): string | undefined {
-  if (!q.explanation || typeof q.explanation !== 'string') return undefined;
-  const raw = q.explanation.trim();
-  if (!raw) return undefined;
-
-  const lines = raw
-    .split(/\r?\n+/)
-    .map(l => l.trim())
-    .filter(Boolean);
-
-  if (lines.length === 0) return undefined;
-
-  // Chuẩn bị danh sách giá trị đáp án cần chặn tuyệt đối
-  const forbiddenTokens: string[] = [];
-  if (q.correct_answer !== undefined && q.correct_answer !== null) {
-    if (typeof q.correct_answer === 'string' || typeof q.correct_answer === 'number') {
-      const ansStr = String(q.correct_answer).trim();
-      if (ansStr && ansStr.length >= 2) {
-        forbiddenTokens.push(ansStr);
-        forbiddenTokens.push(ansStr.replace(/,/g, '.'));
-        forbiddenTokens.push(ansStr.replace(/\./g, ','));
-      }
-    }
-  }
-
-  const safeLines: string[] = [];
-  // Bỏ qua dòng cuối cùng nếu có nhiều hơn 1 dòng (dòng cuối thường là kết luận đáp án)
-  const candidateLines = lines.length > 1 ? lines.slice(0, Math.min(2, lines.length - 1)) : lines;
-
-  for (const line of candidateLines) {
-    // Bỏ qua dòng chứa mẫu tiết lộ đáp án
-    if (ANSWER_SPOILER_LINE_PATTERNS.some(rx => rx.test(line))) {
-      continue;
-    }
-
-    let cleaned = line
-      // Xóa phần đuôi "=> chọn A", "-> Đúng", "(chọn B)"...
-      .replace(/(?:=>|->|→)\s*(?:chọn\s*)?(?:đáp\s+án\s*)?[A-D]\b\.?/gi, '')
-      .replace(/(?:=>|->|→)\s*(?:Đúng|Sai)\b\.?/gi, '')
-      .replace(/\(\s*(?:chọn|đáp\s+án)\s*[A-D]\s*\)/gi, '')
-      .trim();
-
-    // Với câu trả lời ngắn, nếu dòng chứa chính xác đáp án ở dạng kết quả "= <ans>" thì che đi
-    for (const token of forbiddenTokens) {
-      const eqPattern = new RegExp(`(=|là|:)\\s*${escapeRegExp(token)}\\b`, 'gi');
-      cleaned = cleaned.replace(eqPattern, '$1 [...]');
-    }
-
-    if (cleaned.length >= 12) {
-      safeLines.push(cleaned);
-    }
-  }
-
-  if (safeLines.length === 0) return undefined;
-  return safeLines.join('\n');
-}
-
 function getDefaultStrategyHints(qType: string, subjectName?: string): string[] {
   const sub = (subjectName || '').toLowerCase();
 
@@ -410,21 +334,17 @@ export function generateGuidedHint(
     }
   }
 
-  const methodTip = sanitizeExplanationToHint(question);
-
   if (bestRule) {
     return {
       topicLabel: bestRule.topicLabel,
       formulas: bestRule.formulas,
-      hints: bestRule.hints,
-      methodTip
+      hints: bestRule.hints
     };
   }
 
   return {
     topicLabel: subjectName ? `Phương pháp giải (${subjectName})` : 'Gợi ý phương pháp giải',
     formulas: [],
-    hints: getDefaultStrategyHints(qType, subjectName),
-    methodTip
+    hints: getDefaultStrategyHints(qType, subjectName)
   };
 }

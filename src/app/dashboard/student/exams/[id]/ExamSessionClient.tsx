@@ -546,17 +546,6 @@ const QuestionCard = React.memo(function QuestionCard({
               </ul>
             </div>
           )}
-
-          {guidedHint.methodTip && (
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
-                Định hướng bước đầu cho câu này:
-              </span>
-              <div className="p-3 rounded-xl bg-white/80 dark:bg-background/60 border border-amber-200/70 dark:border-amber-500/20 text-xs sm:text-sm font-medium text-foreground leading-relaxed">
-                <MathRenderer content={guidedHint.methodTip} />
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>

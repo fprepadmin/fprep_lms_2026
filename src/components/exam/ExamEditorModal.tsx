@@ -10,7 +10,7 @@ import {
   Scale, Percent, Hash, ArrowRight, Edit3, AlertCircle,
   RefreshCw, CheckSquare, TrendingUp
 } from 'lucide-react';
-import MathRenderer, { cleanMathContent } from '@/components/MathRenderer';
+import MathRenderer, { cleanMathContent, fixDoubleEscapedLatex } from '@/components/MathRenderer';
 import { uploadImageToCloudinary, getImageFromClipboardEvent } from '@/lib/cloudinary';
 import { parseAndRepairJson } from '@/lib/jsonRepair';
 
@@ -54,6 +54,7 @@ CÁC NGUYÊN TẮC BẮT BUỘC TUYỆT ĐỐI KHÔNG ĐƯỢC VI PHẠM (CRITIC
 5. QUY ƯỚC CÔNG THỨC TOÁN HỌC & LATEX:
    - VỀ VECTOR: BẮT BUỘC 100% DÙNG \\overrightarrow (ví dụ: \\overrightarrow{a}, \\overrightarrow{b}, \\overrightarrow{AB}, \\overrightarrow{u}), TUYỆT ĐỐI KHÔNG DÙNG \\vec{...} hoặc \\vec a. Mọi ký hiệu \\vec{a} PHẢI LUÔN LUÔN ĐỔI THÀNH \\overrightarrow{a}.
    - VỀ PHÂN SỐ: BẮT BUỘC 100% DÙNG \\dfrac (ví dụ: \\dfrac{a}{b}), TUYỆT ĐỐI KHÔNG DÙNG \\frac để đảm bảo phân số hiển thị to rõ, cân đối và chuẩn thẩm mỹ toán học trên web.
+   - VỀ GIỚI HẠN (LIM): BẮT BUỘC DÙNG \\lim\\limits_{...} (ví dụ: $\\lim\\limits_{x\\to-\\infty}f(x)=-1$) để phần cận luôn nằm ngay dưới chữ lim theo chuẩn SGK.
    - VỀ DẤU KHÁC: BẮT BUỘC DÙNG \\neq (ví dụ: $x \\neq 2$, $(ac \\neq 0)$), TUYỆT ĐỐI KHÔNG DÙNG \\ne, \\not=, /=, / =, != hoặc <>.
    - VỀ ĐÁP ÁN TRẢ LỜI NGẮN (type "saq"): BẮT BUỘC số thập phân dùng dấu phẩy "," theo chuẩn Bộ GD&ĐT Việt Nam (ví dụ: "10,1", "12,5", "-3,25"), TUYỆT ĐỐI KHÔNG DÙNG dấu chấm "." (không dùng "10.1", "12.5"). Cả trường "correct_answer" và câu kết luận trong "explanation" đều phải dùng dấu phẩy "," cho số thập phân.
    - Mọi công thức toán học PHẢI đặt trong cặp dấu $ cho công thức nội dòng (ví dụ: $y = f(x)$) hoặc $$ cho công thức độc lập.
@@ -698,8 +699,10 @@ export default function ExamEditorModal({
 
       const enforceDfracAndMath = (str: any, label: string = 'Hình vẽ đề bài'): string => {
         if (!str || typeof str !== 'string') return String(str || '');
-        const normalized = str
+        const normalized = fixDoubleEscapedLatex(str)
+          .replace(/(\$\$[^\$]+\$\$|\$[^\$]+\$)/g, (m) => m.replace(/\\+_/g, '_'))
           .replace(/\\frac\b/g, '\\dfrac')
+          .replace(/(?<![a-zA-Z])(?:\\+lim|(?<!\\)lim|\\(?:mathrm|text)\{lim\})\s*(?:\\(?:no)?limits\s*)?(?=[_^])/g, '\\lim\\limits')
           .replace(/\\ne\b/g, '\\neq')
           .replace(/\\not\s*=/g, '\\neq')
           .replace(/\s*\/\s*=\s*/g, ' \\neq ')
