@@ -8,7 +8,8 @@ import {
   Trash2, Edit3, Copy, Award, CheckCircle2, 
   Filter, Layers, BookOpen, AlertCircle, X, Sparkles,
   Send, Users, BarChart2, CheckSquare, ArrowRight,
-  Download, Eye, Calendar, FileText, Check, AlertTriangle, Trophy, TrendingUp
+  Download, Eye, Calendar, FileText, Check, AlertTriangle, Trophy, TrendingUp,
+  List, LayoutGrid
 } from 'lucide-react';
 import ExamEditorModal, { QuestionData } from '@/components/exam/ExamEditorModal';
 import AssignExamModal, { AssignmentPayload, ClassItem } from '@/components/exam/AssignExamModal';
@@ -192,6 +193,7 @@ export default function TeacherExamsClient({
   const [assignmentFilter, setAssignmentFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
+  const [examViewMode, setExamViewMode] = useState<'list' | 'grid'>('list');
 
   // Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -1370,8 +1372,37 @@ export default function TeacherExamsClient({
               </div>
             </div>
 
-            {/* Nút Tạo đề thi mới */}
+            {/* Chuyển chế độ List / Grid + Nút Tạo đề thi mới */}
             <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-xl bg-muted/60 p-1 border border-border">
+                <button
+                  type="button"
+                  onClick={() => setExamViewMode('list')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                    examViewMode === 'list'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                  title="Hiển thị dạng danh sách (mới nhất ở trên)"
+                >
+                  <List className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Danh sách</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExamViewMode('grid')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                    examViewMode === 'grid'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                  title="Hiển thị dạng lưới"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Lưới</span>
+                </button>
+              </div>
+
               <button
                 onClick={() => handleOpenCreateModal()}
                 className="btn-primary text-xs py-2 px-4 shadow-sm flex items-center gap-1.5"
@@ -1392,6 +1423,200 @@ export default function TeacherExamsClient({
               >
                 <Plus className="h-3.5 w-3.5" /> Tạo đề thi đầu tiên
               </button>
+            </div>
+          ) : examViewMode === 'list' ? (
+            <div className="space-y-3">
+              {filteredExams.map((exam, idx) => {
+                const examQs = localQuestions.filter(q => q.exam_id === exam.id);
+                const assignedClasses = localExamAssignments.filter(a => a.exam_id === exam.id);
+                const isAssigned = assignedClasses.length > 0;
+                const examCat = getExamCategory(exam);
+                const catTheme = getCategoryTheme(examCat, false);
+                const createdAtFormatted = exam.created_at
+                  ? new Date(exam.created_at).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                  : null;
+
+                const assignmentDates = assignedClasses
+                  .map(a => a.created_at || a.start_date)
+                  .filter(Boolean) as string[];
+                const assignedDateRaw = assignmentDates.length > 0
+                  ? [...assignmentDates].sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0]
+                  : exam.created_at;
+                const assignedDateFormatted = assignedDateRaw
+                  ? new Date(assignedDateRaw).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                  : 'Đã giao';
+
+                const dueDates = assignedClasses
+                  .map(a => a.due_date)
+                  .filter(Boolean) as string[];
+                const nearestDueDate = dueDates.length > 0
+                  ? [...dueDates].sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0]
+                  : null;
+                const dueDateFormatted = nearestDueDate
+                  ? new Date(nearestDueDate).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                  : null;
+
+                const assignedClassIds = new Set(assignedClasses.map(a => a.class_id));
+                const assignedStudentsList = students.filter(s => s.class_id && assignedClassIds.has(s.class_id));
+                const totalAssignedStudents = assignedStudentsList.length;
+
+                const examResultsList = localExamResults.filter(r => r.exam_id === exam.id);
+                const submittedStudentIdSet = new Set(examResultsList.map(r => r.student_id));
+
+                const completedStudentsCount = totalAssignedStudents > 0
+                  ? assignedStudentsList.filter(s => submittedStudentIdSet.has(s.student_id)).length
+                  : submittedStudentIdSet.size;
+
+                const effectiveTotalStudents = totalAssignedStudents > 0
+                  ? totalAssignedStudents
+                  : Math.max(completedStudentsCount, examResultsList.length);
+
+                const completionPercentage = effectiveTotalStudents > 0
+                  ? Math.min(100, Math.round((completedStudentsCount / effectiveTotalStudents) * 100))
+                  : 0;
+
+                return (
+                  <div
+                    key={exam.id}
+                    className="bg-white dark:bg-[#0B1B55]/90 border border-[#E2E8F0] dark:border-[#1B317A] rounded-2xl p-4 sm:px-5 sm:py-4 shadow-sm hover:shadow-md hover:border-[#087CFF] flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all group"
+                  >
+                    {/* Cột trái: STT + Tiêu đề + Badges */}
+                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                      <div className="w-8 h-8 rounded-xl bg-[#F1F5F9] dark:bg-[#0D226B] border border-[#E2E8F0] dark:border-[#1B317A] flex items-center justify-center font-black text-xs text-[#1746D1] dark:text-cyan-300 shrink-0 mt-0.5">
+                        {idx + 1}
+                      </div>
+
+                      <div className="space-y-2 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {idx === 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase">
+                              Mới nhất
+                            </span>
+                          )}
+                          <span className="bg-[#1746D1]/10 text-[#1746D1] dark:bg-cyan-500/20 dark:text-cyan-300 border border-[#1746D1]/20 text-[10px] font-extrabold px-2 py-0.5 rounded-md">
+                            {exam.subjects?.name || 'Môn học'}
+                          </span>
+                          <span className={`border text-[10px] font-extrabold px-2 py-0.5 rounded-md ${catTheme.pill}`}>
+                            {EXAM_CATEGORY_META[examCat]?.shortLabel || 'Đề thi'}
+                          </span>
+                          <span className="bg-[#F1F5F9] dark:bg-[#0D226B] text-[#64748B] dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1B317A] text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <Clock className="h-3 w-3" /> {exam.duration_minutes} phút
+                          </span>
+                          <span className="bg-[#F1F5F9] dark:bg-[#0D226B] text-[#64748B] dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1B317A] text-[10px] font-bold px-2 py-0.5 rounded-md">
+                            {examQs.length} câu
+                          </span>
+                          {createdAtFormatted && (
+                            <span className="text-[10px] font-semibold text-[#64748B] dark:text-slate-400 flex items-center gap-1 ml-1">
+                              <Calendar className="h-3 w-3" /> {createdAtFormatted}
+                            </span>
+                          )}
+                        </div>
+
+                        <h4
+                          className="font-bold font-heading text-sm sm:text-[15px] text-[#14213D] dark:text-white leading-snug m-0 cursor-pointer hover:text-[#1746D1] dark:hover:text-cyan-300 transition-colors"
+                          title={exam.title}
+                          onClick={() => setEditingExamModal(exam)}
+                        >
+                          {exam.title}
+                        </h4>
+                      </div>
+                    </div>
+
+                    {/* Cột giữa: Trạng thái giao lớp & Tiến độ */}
+                    <div className="lg:w-[300px] xl:w-[330px] shrink-0">
+                      {isAssigned ? (
+                        <div
+                          onClick={() => {
+                            setSelectedExamFilterId(exam.id);
+                            setMainTab('submissions');
+                          }}
+                          className="p-2.5 px-3 rounded-xl bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-transparent border border-emerald-500/30 text-xs cursor-pointer hover:border-emerald-500/60 transition-all space-y-1.5"
+                          title="Bấm để xem danh sách nộp bài & bảng điểm chi tiết"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1 flex-wrap min-w-0">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-black text-[9px] uppercase">
+                                <CheckCircle2 className="h-2.5 w-2.5 shrink-0" /> ĐÃ GIAO
+                              </span>
+                              {assignedClasses.slice(0, 3).map((a, i) => (
+                                <span key={i} className="px-1.5 py-0.5 rounded bg-[#1746D1]/10 text-[#1746D1] dark:bg-cyan-500/20 dark:text-cyan-300 text-[10px] font-bold">
+                                  {a.classes?.name || 'Lớp'}
+                                </span>
+                              ))}
+                              {assignedClasses.length > 3 && (
+                                <span className="text-[10px] font-bold text-[#1746D1] dark:text-cyan-300">
+                                  +{assignedClasses.length - 3}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 shrink-0">
+                              {completedStudentsCount}/{effectiveTotalStudents} HS ({completionPercentage}%)
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-[#E2E8F0] dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
+                              style={{ width: `${completionPercentage}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-[#64748B] dark:text-slate-400 font-medium">
+                            <span>Giao: {assignedDateFormatted}</span>
+                            {dueDateFormatted && <span className="text-amber-600 dark:text-amber-400">Hạn: {dueDateFormatted}</span>}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="px-3 py-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#0D226B]/40 border border-[#E2E8F0] dark:border-[#1B317A] text-[11px] text-[#64748B] dark:text-slate-400 flex items-center justify-between gap-2">
+                          <span className="italic flex items-center gap-1.5">
+                            <AlertCircle className="h-3.5 w-3.5 text-slate-400 shrink-0" /> Chưa giao lớp
+                          </span>
+                          <button
+                            onClick={() => handleOpenAssignModal(exam)}
+                            className="text-[#087CFF] hover:underline font-bold text-xs cursor-pointer"
+                          >
+                            Giao ngay
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Cột phải: Thao tác */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleOpenAssignModal(exam)}
+                        className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                          isAssigned
+                            ? 'text-emerald-600 dark:text-emerald-400 border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20'
+                            : 'text-[#14213D] dark:text-white border border-[#E2E8F0] dark:border-[#1B317A] bg-[#F8FAFC] dark:bg-[#0D226B]/50 hover:bg-[#EEF4FF] hover:border-[#087CFF]'
+                        }`}
+                      >
+                        <Send className="h-3.5 w-3.5" /> {isAssigned ? 'Đổi lớp' : 'Giao lớp'}
+                      </button>
+
+                      <button
+                        onClick={() => setEditingExamModal(exam)}
+                        className="py-2 px-3.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#1746D1] to-[#087CFF] hover:shadow-md flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" /> Soạn đề
+                      </button>
+
+                      <button
+                        onClick={() => handleDuplicateExam(exam)}
+                        className="p-2 hover:bg-[#F1F5F9] dark:hover:bg-[#0D226B] rounded-xl border border-[#E2E8F0] dark:border-[#1B317A] text-[#64748B] hover:text-[#1746D1] transition-colors cursor-pointer"
+                        title="Nhân bản đề thi"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteExam(exam.id)}
+                        className="p-2 hover:bg-red-50 dark:hover:bg-red-500/20 rounded-xl border border-[#E2E8F0] dark:border-[#1B317A] text-[#64748B] hover:text-red-500 transition-colors cursor-pointer"
+                        title="Xóa đề thi"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

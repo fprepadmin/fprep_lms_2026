@@ -44,7 +44,7 @@ export default async function AdminDashboardPage() {
     metadataStore
   ] = await Promise.all([
     supabase.from('profiles').select('id, email, role, created_at').order('created_at', { ascending: false }).limit(2000),
-    supabase.from('audit_logs').select('*, actor:profiles(email)').order('created_at', { ascending: false }).limit(500),
+    supabase.from('audit_logs').select('id, actor_id, action, target_table, target_id, new_values, created_at, actor:profiles(email)').order('created_at', { ascending: false }).limit(300),
     supabase
       .from('audit_logs')
       .select('id, target_id, target_table, action, new_values, created_at')
@@ -52,53 +52,95 @@ export default async function AdminDashboardPage() {
       .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
       .order('created_at', { ascending: false })
       .limit(2000),
-    fetchAllRows((from, to) =>
-      supabase
-        .from('study_logs')
-        .select('id, student_id, lesson_id, duration_seconds, created_at', { count: 'exact' })
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: true })
-        .range(from, to)
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('study_logs')
+          .select('id, student_id, lesson_id, duration_seconds, created_at', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      4000
     ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from('study_progress')
-        .select('student_id, lesson_id, completed', { count: 'exact' })
-        .order('student_id', { ascending: true })
-        .range(from, to)
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('study_progress')
+          .select('student_id, lesson_id, completed', { count: 'exact' })
+          .order('student_id', { ascending: true })
+          .range(from, to),
+      1000,
+      4000
     ),
-    supabase.from('student_details').select('*').limit(2000),
-    supabase.from('lessons').select('*'),
-    supabase.from('classes').select('*').order('name', { ascending: true }),
-    supabase.from('subjects').select('*').order('name', { ascending: true }),
-    supabase.from('teacher_classes').select('*'),
-    supabase.from('exams').select('*'),
-    fetchAllRows((from, to) =>
-      supabase
-        .from('questions')
-        .select('id, exam_id, question_type, level', { count: 'exact' })
-        .order('id', { ascending: true })
-        .range(from, to)
+    supabase.from('student_details').select('student_id, mshs, full_name, class_id, graduation_subjects').limit(2000),
+    supabase.from('lessons').select('id, title, chapter_id'),
+    supabase.from('classes').select('id, name, group_type, academic_year, background_url').order('name', { ascending: true }),
+    supabase.from('subjects').select('id, name, group_type').order('name', { ascending: true }),
+    supabase.from('teacher_classes').select('id, teacher_id, class_id, subject_id'),
+    supabase.from('exams').select('id, title, subject_id, exam_type, duration_minutes, created_at'),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('questions')
+          .select('id, exam_id, question_type, level', { count: 'exact' })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
     ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from('exam_results')
-        .select('id, exam_id, student_id, score, correct_answers, total_questions, created_at', { count: 'exact' })
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: true })
-        .range(from, to)
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('exam_results')
+          .select('id, exam_id, student_id, score, created_at', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
     ),
     getExamMetadataStore()
   ]);
 
-  // Hợp nhất auditLogs (500 log gần nhất + các log chọn tổ hợp học sinh, không trùng id)
+  // Cắt gọn new_values trong auditLogs để tránh RSC payload vượt giới hạn 4.5MB trên Vercel
+  const trimAuditLog = (log: any) => {
+    const nv = log?.new_values;
+    const compactNv =
+      nv && typeof nv === 'object'
+        ? {
+            ...(nv.email !== undefined ? { email: nv.email } : {}),
+            ...(nv.role !== undefined ? { role: nv.role } : {}),
+            ...(nv.full_name !== undefined ? { full_name: nv.full_name } : {}),
+            ...(nv.fpt_name !== undefined ? { fpt_name: nv.fpt_name } : {}),
+            ...(nv.mshs !== undefined ? { mshs: nv.mshs } : {}),
+            ...(nv.class_id !== undefined ? { class_id: nv.class_id } : {}),
+            ...(nv.background_url !== undefined ? { background_url: nv.background_url } : {}),
+            ...(nv.avatar_url !== undefined ? { avatar_url: nv.avatar_url } : {}),
+            ...(nv.elective_subject_ids !== undefined ? { elective_subject_ids: nv.elective_subject_ids } : {}),
+            ...(nv.title !== undefined ? { title: nv.title } : {}),
+          }
+        : nv;
+    return {
+      id: log.id,
+      actor_id: log.actor_id,
+      action: log.action,
+      target_table: log.target_table,
+      target_id: log.target_id,
+      created_at: log.created_at,
+      ...(log.actor ? { actor: log.actor } : {}),
+      new_values: compactNv,
+    };
+  };
+
+  // Hợp nhất auditLogs (300 log gần nhất + các log chọn tổ hợp học sinh, không trùng id)
   const auditLogMap = new Map<string, any>();
   (auditLogsRes.data || []).forEach((log: any) => {
-    if (log?.id) auditLogMap.set(log.id, log);
+    if (log?.id) auditLogMap.set(log.id, trimAuditLog(log));
   });
   (studentElectiveLogsRes.data || []).forEach((log: any) => {
     if (log?.id && !auditLogMap.has(log.id)) {
-      auditLogMap.set(log.id, log);
+      auditLogMap.set(log.id, trimAuditLog(log));
     }
   });
   const mergedAuditLogs = Array.from(auditLogMap.values()).sort(

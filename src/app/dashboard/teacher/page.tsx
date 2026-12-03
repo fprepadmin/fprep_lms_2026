@@ -67,8 +67,9 @@ export default async function TeacherDashboardPage() {
       .select('target_id, target_table, action, new_values, created_at')
       .eq('target_table', 'student_details')
       .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
-      .order('created_at', { ascending: false }),
-    supabase.from('student_details').select('student_id, full_name, mshs, class_id, classes(id, name, group_type, academic_year)'),
+      .order('created_at', { ascending: false })
+      .limit(2000),
+    supabase.from('student_details').select('student_id, full_name, mshs, class_id, classes(id, name, group_type, academic_year)').limit(2000),
     supabase.from('subjects').select('id, name, group_type').order('name')
   ]);
 
@@ -105,13 +106,13 @@ export default async function TeacherDashboardPage() {
   const assignedClasses: string[] = Array.from(new Set(assignments.map((a: any) => a.classes?.name).filter(Boolean)));
   const academicYear = assignments[0]?.classes?.academic_year || '2025 – 2026';
 
-  // 2. Truy vấn học sinh & học liệu thuộc các lớp phụ trách
+  // 2. Truy vấn học sinh & học liệu thuộc các lớp phụ trách (chỉ lấy các cột cần thiết để tránh phình RSC payload)
   const [studentsRes, chaptersRes, examsRes, allExamsRes, examAssignmentsRes, metadataStore] = await Promise.all([
-    supabase.from('student_details').select('*, classes(*)').in('class_id', classIds.length > 0 ? classIds : [crypto.randomUUID()]),
-    supabase.from('chapters').select('*, lessons(*, lesson_materials(*))').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
+    supabase.from('student_details').select('student_id, full_name, mshs, class_id, graduation_subjects, classes(id, name, group_type, academic_year)').in('class_id', classIds.length > 0 ? classIds : [crypto.randomUUID()]),
+    supabase.from('chapters').select('id, subject_id, lessons(id, title)').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
     supabase.from('exams').select('id, title, duration_minutes, created_at, subject_id, exam_type').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
     supabase.from('exams').select('id, title, subject_id, exam_type'),
-    supabase.from('exam_assignments').select('*, classes(*)').in('class_id', classIds.length > 0 ? classIds : [crypto.randomUUID()]),
+    supabase.from('exam_assignments').select('id, exam_id, class_id, teacher_id, due_date, start_date, created_at, classes(id, name, group_type)').in('class_id', classIds.length > 0 ? classIds : [crypto.randomUUID()]),
     getExamMetadataStore()
   ]);
 
@@ -146,10 +147,11 @@ export default async function TeacherDashboardPage() {
 
   if (studentIds.length > 0) {
     const [resultsRes, recentProgRes, studyLogsRes, allProgRes] = await Promise.all([
-      supabase.from('exam_results').select('*, exams(*)').in('student_id', studentIds),
-      supabase.from('study_progress').select('*, lessons(*, chapters(*, subjects(*)))').in('student_id', studentIds).eq('completed', true).order('last_accessed_at', { ascending: false }).limit(5),
-      supabase.from('study_logs').select('id, student_id, lesson_id, duration_seconds').in('student_id', studentIds),
-      supabase.from('study_progress').select('id, student_id, lesson_id, completed').in('student_id', studentIds)
+      // Không select cột answers JSON để tránh vượt giới hạn 4.5MB RSC payload trên Vercel
+      supabase.from('exam_results').select('id, exam_id, student_id, score, created_at, exams(id, title, subject_id, exam_type)').in('student_id', studentIds),
+      supabase.from('study_progress').select('id, student_id, lesson_id, completed, last_accessed_at, lessons(id, title)').in('student_id', studentIds).eq('completed', true).order('last_accessed_at', { ascending: false }).limit(5),
+      supabase.from('study_logs').select('id, student_id, lesson_id, duration_seconds').in('student_id', studentIds).limit(5000),
+      supabase.from('study_progress').select('id, student_id, lesson_id, completed').in('student_id', studentIds).limit(5000)
     ]);
 
     // Lọc kết quả làm bài thuộc đúng môn giáo viên dạy (dùng cho Hero & Phổ điểm môn dạy)
