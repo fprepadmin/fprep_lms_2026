@@ -125,7 +125,7 @@ export default function TeacherProfileHero({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [showTierDrawer, setShowTierDrawer] = useState(false);
-  const [activeTierFilter, setActiveTierFilter] = useState<'tier1' | 'tier2' | 'tier3' | 'tier4' | 'untested'>('tier1');
+  const [activeTierFilter, setActiveTierFilter] = useState<'all' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'untested'>('all');
 
   useEffect(() => {
     try {
@@ -197,12 +197,15 @@ export default function TeacherProfileHero({
   const primarySubjectLabel = assignedSubjects.join(', ') || 'Chưa phân công';
   const classesLabel = assignedClasses.join(', ') || 'Chưa phân lớp';
 
-  const openTier = (tier: 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'untested') => {
+  const openTier = (tier: 'all' | 'tier1' | 'tier2' | 'tier3' | 'tier4' | 'untested') => {
     setActiveTierFilter(tier);
     setShowTierDrawer(true);
   };
 
-  const filteredTierStudents = tierStudents.filter((s) => s.tier === activeTierFilter);
+  const filteredTierStudents =
+    activeTierFilter === 'all'
+      ? tierStudents
+      : tierStudents.filter((s) => s.tier === activeTierFilter);
 
   return (
     <div className="relative overflow-hidden rounded-2xl border border-[#00DFFF]/30 bg-gradient-to-br from-[#0B1B55] via-[#1746D1] to-[#087CFF] p-4 sm:p-5 text-white shadow-[0_12px_36px_-6px_rgba(23,70,209,0.28)]">
@@ -474,14 +477,19 @@ export default function TeacherProfileHero({
               </div>
             </div>
 
-            {/* THẺ 3: SỐ LƯỢNG HS CHỌN PHÂN BAN / MÔN THẦY CÔ DẠY */}
-            <div className="rounded-xl bg-white/95 dark:bg-[#071328]/95 border border-white/40 dark:border-[#1B317A] p-3 text-[#14213D] dark:text-white shadow-sm flex flex-col justify-between gap-2.5">
+            {/* THẺ 3: SỐ LƯỢNG HS CHỌN PHÂN BAN / MÔN THẦY CÔ DẠY (BẤM ĐỂ XEM CHI TIẾT & DANH SÁCH) */}
+            <button
+              type="button"
+              onClick={() => openTier('all')}
+              title="Nhấn để xem toàn bộ thông tin & danh sách học sinh chọn môn của bạn"
+              className="text-left rounded-xl bg-white/95 dark:bg-[#071328]/95 border border-white/40 dark:border-[#1B317A] hover:border-amber-400 hover:shadow-md p-3 text-[#14213D] dark:text-white shadow-sm flex flex-col justify-between gap-2.5 transition-all cursor-pointer group"
+            >
               <div className="flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-[#F26F21] dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center shrink-0">
                     <Target className="h-4 w-4" />
                   </div>
-                  <span className="font-extrabold text-xs sm:text-[13px] text-[#14213D] dark:text-white truncate">
+                  <span className="font-extrabold text-xs sm:text-[13px] text-[#14213D] dark:text-white truncate group-hover:text-[#F26F21] transition-colors">
                     HS Chọn Môn Dạy
                   </span>
                 </div>
@@ -515,7 +523,7 @@ export default function TeacherProfileHero({
                   </span>
                 </div>
               </div>
-            </div>
+            </button>
 
             {/* THẺ 4: PHÂN TẦNG 4 NHÓM HỌC SINH (THEO ĐTB LUYỆN ĐỀ THI THỬ) */}
             <div className="rounded-xl bg-white/95 dark:bg-[#071328]/95 border border-white/40 dark:border-[#1B317A] p-3 text-[#14213D] dark:text-white shadow-sm flex flex-col justify-between gap-2">
@@ -614,6 +622,17 @@ export default function TeacherProfileHero({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTierFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer transition-all ${
+                      activeTierFilter === 'all'
+                        ? 'bg-[#0B1B55] text-white border-[#0B1B55]'
+                        : 'bg-slate-100 dark:bg-slate-800 text-[#14213D] dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    Tất cả ({tierStudents.length})
+                  </button>
                   <button
                     type="button"
                     onClick={() => setActiveTierFilter('tier1')}

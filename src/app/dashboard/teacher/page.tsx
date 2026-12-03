@@ -106,10 +106,11 @@ export default async function TeacherDashboardPage() {
   const academicYear = assignments[0]?.classes?.academic_year || '2025 – 2026';
 
   // 2. Truy vấn học sinh & học liệu thuộc các lớp phụ trách
-  const [studentsRes, chaptersRes, examsRes, examAssignmentsRes, metadataStore] = await Promise.all([
+  const [studentsRes, chaptersRes, examsRes, allExamsRes, examAssignmentsRes, metadataStore] = await Promise.all([
     supabase.from('student_details').select('*, classes(*)').in('class_id', classIds.length > 0 ? classIds : [crypto.randomUUID()]),
     supabase.from('chapters').select('*, lessons(*, lesson_materials(*))').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
     supabase.from('exams').select('id, title, duration_minutes, created_at, subject_id, exam_type').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
+    supabase.from('exams').select('id, title, subject_id, exam_type'),
     supabase.from('exam_assignments').select('*, classes(*)').in('class_id', classIds.length > 0 ? classIds : [crypto.randomUUID()]),
     getExamMetadataStore()
   ]);
@@ -118,6 +119,7 @@ export default async function TeacherDashboardPage() {
   const studentIds = students.map((s: any) => s.student_id);
   const chapters = chaptersRes.data || [];
   const exams = examsRes.data || [];
+  const allExams = allExamsRes.data || exams;
   const subjectExamIdSet = new Set(exams.map((e: any) => e.id));
   const subjectLessonIdSet = new Set(
     chapters.flatMap((c: any) => (c.lessons || []).map((l: any) => l.id))
@@ -135,9 +137,12 @@ export default async function TeacherDashboardPage() {
   const allAssignments = Array.from(assignmentMap.values());
 
   let examResults: any[] = [];
+  let rawAllExamResults: any[] = [];
   let recentProgressWithNames: any[] = [];
   let studyLogs: any[] = [];
+  let rawAllStudyLogs: any[] = [];
   let allStudyProgress: any[] = [];
+  let rawAllStudyProgress: any[] = [];
 
   if (studentIds.length > 0) {
     const [resultsRes, recentProgRes, studyLogsRes, allProgRes] = await Promise.all([
@@ -147,8 +152,9 @@ export default async function TeacherDashboardPage() {
       supabase.from('study_progress').select('id, student_id, lesson_id, completed').in('student_id', studentIds)
     ]);
 
-    // Lọc kết quả làm bài thuộc đúng môn giáo viên dạy
+    // Lọc kết quả làm bài thuộc đúng môn giáo viên dạy (dùng cho Hero & Phổ điểm môn dạy)
     const rawResults = resultsRes.data || [];
+    rawAllExamResults = rawResults;
     examResults = subjectIds.length > 0
       ? rawResults.filter((r: any) => {
           const joinedSubId = Array.isArray(r.exams) ? r.exams[0]?.subject_id : r.exams?.subject_id;
@@ -156,10 +162,13 @@ export default async function TeacherDashboardPage() {
         })
       : rawResults;
 
-    studyLogs = (studyLogsRes.data || []).filter(
+    rawAllStudyLogs = studyLogsRes.data || [];
+    rawAllStudyProgress = allProgRes.data || [];
+
+    studyLogs = rawAllStudyLogs.filter(
       (l: any) => subjectLessonIdSet.size === 0 || !l.lesson_id || subjectLessonIdSet.has(l.lesson_id)
     );
-    allStudyProgress = (allProgRes.data || []).filter(
+    allStudyProgress = rawAllStudyProgress.filter(
       (p: any) => subjectLessonIdSet.size === 0 || !p.lesson_id || subjectLessonIdSet.has(p.lesson_id)
     );
 
@@ -788,14 +797,16 @@ export default async function TeacherDashboardPage() {
       {/* 5. THỐNG KÊ DANH SÁCH HỌC SINH CHỌN TỔ HỢP MÔN TỰ CHỌN */}
       {/* ==================================================== */}
       <AdminElectiveStatsSection
+        sectionId="teacher-elective-stats"
         studentDetails={students}
         classes={teacherClasses}
         subjects={allSubjects}
         auditLogs={studentSettingsLogsRes.data || []}
-        exams={exams}
-        examResults={examResults}
-        studyLogs={studyLogs}
-        studyProgress={allStudyProgress}
+        exams={allExams}
+        examResults={rawAllExamResults}
+        studyLogs={rawAllStudyLogs}
+        studyProgress={rawAllStudyProgress}
+        teacherSubjectNames={assignedSubjects}
       />
 
     </div>

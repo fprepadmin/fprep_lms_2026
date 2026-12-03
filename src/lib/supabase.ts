@@ -77,4 +77,30 @@ export function verifySessionToken(token: string): { sub: string; email?: string
   }
 }
 
+/**
+ * Lấy toàn bộ bản ghi từ một truy vấn Supabase vượt qua giới hạn mặc định 1000 dòng/request của PostgREST
+ */
+export async function fetchAllRows<T = any>(
+  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
+  pageSize = 1000
+): Promise<T[]> {
+  const allRows: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const to = from + pageSize - 1;
+    const { data, error } = await buildQuery(from, to);
+    if (error || !data || data.length === 0) {
+      break;
+    }
+    allRows.push(...data);
+    if (data.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return allRows;
+}
+
 export default supabase;

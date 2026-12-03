@@ -48,6 +48,8 @@ export interface AdminElectiveStatsProps {
   examResults: any[];
   studyLogs: any[];
   studyProgress?: any[];
+  teacherSubjectNames?: string[];
+  sectionId?: string;
 }
 
 interface EnrichedElectiveStudent {
@@ -165,6 +167,8 @@ export default function AdminElectiveStatsSection({
   examResults = [],
   studyLogs = [],
   studyProgress = [],
+  teacherSubjectNames = [],
+  sectionId = 'elective-stats-section',
 }: AdminElectiveStatsProps) {
   const [regMode, setRegMode] = useState<'all' | 'explicit' | 'default'>('all');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
@@ -173,7 +177,17 @@ export default function AdminElectiveStatsSection({
   const [selectedTier, setSelectedTier] = useState<'all' | TierKey>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [inspectedSubjectId, setInspectedSubjectId] = useState<string | null>(null);
+  const [modalTierFilter, setModalTierFilter] = useState<'all' | TierKey>('all');
+  const [modalClassFilter, setModalClassFilter] = useState<string>('all');
+  const [modalRegFilter, setModalRegFilter] = useState<'all' | 'explicit' | 'default'>('all');
+  const [modalSearch, setModalSearch] = useState<string>('');
   const pageSize = 15;
+
+  const teacherSubjectNameSet = useMemo(
+    () => new Set(teacherSubjectNames.map((n) => n.trim().toLowerCase())),
+    [teacherSubjectNames]
+  );
 
   const sortedClasses = useMemo(() => sortClassesNaturally(classes), [classes]);
 
@@ -800,8 +814,151 @@ export default function AdminElectiveStatsSection({
     XLSX.writeFile(wb, `FPREP_ThongKe_2MonTuChon_THPT_${dateTag}.xlsx`);
   };
 
+  // Dữ liệu chi tiết cho Modal khi bấm vào 1 thẻ môn học
+  const openSubjectModal = (subjectId: string) => {
+    setSelectedSubjectId(subjectId);
+    setSelectedComboKey('all');
+    setCurrentPage(1);
+    setInspectedSubjectId(subjectId);
+    setModalTierFilter('all');
+    setModalClassFilter('all');
+    setModalRegFilter('all');
+    setModalSearch('');
+  };
+
+  const inspectedSubjectItem = useMemo(
+    () =>
+      inspectedSubjectId
+        ? subjectBreakdown.find((s) => s.subject.id === inspectedSubjectId) || null
+        : null,
+    [inspectedSubjectId, subjectBreakdown]
+  );
+
+  const inspectedSubjectDetails = useMemo(() => {
+    if (!inspectedSubjectItem) return null;
+    const subId = inspectedSubjectItem.subject.id;
+
+    // Tất cả học sinh trong chế độ regMode hiện tại có chọn môn này
+    const allStudentsInSubject = studentsInMode
+      .filter((st) => st.elective1.id === subId || st.elective2.id === subId)
+      .map((st) => {
+        const isFirst = st.elective1.id === subId;
+        const subjectAttempts = isFirst ? st.elective1Attempts : st.elective2Attempts;
+        const subjectAvg = isFirst ? st.elective1Avg : st.elective2Avg;
+        const otherSubject = isFirst ? st.elective2 : st.elective1;
+        const subjectTier = computeTier(subjectAvg);
+        return {
+          ...st,
+          subjectAttempts,
+          subjectAvg,
+          subjectTier,
+          otherSubject,
+        };
+      })
+      .sort((a, b) => (b.subjectAvg ?? -1) - (a.subjectAvg ?? -1));
+
+    // Phân bố theo lớp
+    const classDistMap = new Map<
+      string,
+      { classId: string; className: string; total: number; explicit: number; scores: number[] }
+    >();
+    allStudentsInSubject.forEach((st) => {
+      const existing = classDistMap.get(st.classId) || {
+        classId: st.classId,
+        className: st.className,
+        total: 0,
+        explicit: 0,
+        scores: [],
+      };
+      existing.total += 1;
+      if (st.isExplicit) existing.explicit += 1;
+      if (st.subjectAvg !== null) existing.scores.push(st.subjectAvg);
+      classDistMap.set(st.classId, existing);
+    });
+    const classDistribution = Array.from(classDistMap.values())
+      .map((c) => ({
+        ...c,
+        avg:
+          c.scores.length > 0
+            ? Number((c.scores.reduce((x, y) => x + y, 0) / c.scores.length).toFixed(1))
+            : null,
+      }))
+      .sort((a, b) => b.total - a.total);
+
+    // Phân bố theo môn tự chọn đi kèm (tạo thành cặp tổ hợp)
+    const partnerMap = new Map<string, { id: string; name: string; count: number }>();
+    allStudentsInSubject.forEach((st) => {
+      const existing = partnerMap.get(st.otherSubject.id) || {
+        id: st.otherSubject.id,
+        name: st.otherSubject.name,
+        count: 0,
+      };
+      existing.count += 1;
+      partnerMap.set(st.otherSubject.id, existing);
+    });
+    const partnerBreakdown = Array.from(partnerMap.values()).sort((a, b) => b.count - a.count);
+
+    // Lọc danh sách trong Modal
+    const filteredList = allStudentsInSubject.filter((st) => {
+      if (modalTierFilter !== 'all' && st.subjectTier !== modalTierFilter) return false;
+      if (modalClassFilter !== 'all' && st.classId !== modalClassFilter) return false;
+      if (modalRegFilter === 'explicit' && !st.isExplicit) return false;
+      if (modalRegFilter === 'default' && st.isExplicit) return false;
+      if (modalSearch.trim()) {
+        const kw = modalSearch.trim().toLowerCase();
+        const match =
+          st.fullName.toLowerCase().includes(kw) ||
+          st.mshs.toLowerCase().includes(kw) ||
+          st.className.toLowerCase().includes(kw) ||
+          st.otherSubject.name.toLowerCase().includes(kw);
+        if (!match) return false;
+      }
+      return true;
+    });
+
+    const totalStudySessions = allStudentsInSubject.reduce((acc, s) => acc + s.studySessions, 0);
+
+    return {
+      allStudentsInSubject,
+      filteredList,
+      classDistribution,
+      partnerBreakdown,
+      totalStudySessions,
+    };
+  }, [
+    inspectedSubjectItem,
+    studentsInMode,
+    modalTierFilter,
+    modalClassFilter,
+    modalRegFilter,
+    modalSearch,
+  ]);
+
+  const handleExportInspectedSubjectExcel = () => {
+    if (!inspectedSubjectItem || !inspectedSubjectDetails) return;
+    const rows = inspectedSubjectDetails.filteredList.map((st, idx) => ({
+      STT: idx + 1,
+      MSHS: st.mshs,
+      'Họ và tên': st.fullName,
+      Lớp: st.className,
+      'Môn đang xem': inspectedSubjectItem.subject.name,
+      'Môn tự chọn đi kèm': st.otherSubject.name,
+      'Hình thức chọn': st.isExplicit ? 'Đã tự đăng ký' : 'Mặc định phân ban',
+      'Lượt học': st.studySessions,
+      [`Số đề ${inspectedSubjectItem.subject.name}`]: st.subjectAttempts,
+      [`ĐTB ${inspectedSubjectItem.subject.name}`]:
+        st.subjectAvg !== null ? st.subjectAvg.toFixed(2) : 'Chưa thi',
+      'Phân tầng năng lực': TIER_META[st.subjectTier].shortLabel,
+    }));
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, ws, 'Danh_Sach_Theo_Mon');
+    const dateTag = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `FPREP_${inspectedSubjectItem.subject.name}_${dateTag}.xlsx`);
+  };
+
   return (
-    <div className="bg-white dark:bg-[#0B1B55]/90 border border-[#E2E8F0] dark:border-[#1B317A] rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
+    <div id={sectionId} className="bg-white dark:bg-[#0B1B55]/90 border border-[#E2E8F0] dark:border-[#1B317A] rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
       {/* =================================================================== */}
       {/* HEADER PHÂN HỆ THỐNG KÊ 2 MÔN TỰ CHỌN TỐT NGHIỆP THPT */}
       {/* =================================================================== */}
@@ -995,6 +1152,7 @@ export default function AdminElectiveStatsSection({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {subjectBreakdown.map((item) => {
             const isSelected = selectedSubjectId === item.subject.id;
+            const isTeacherSubject = teacherSubjectNameSet.has(item.subject.name.trim().toLowerCase());
             const theme = getSubjectColorTheme(item.subject.name);
             const totalForBar = Math.max(1, item.countInMode);
 
@@ -1002,14 +1160,12 @@ export default function AdminElectiveStatsSection({
               <button
                 key={item.subject.id}
                 type="button"
-                onClick={() => {
-                  setSelectedSubjectId(isSelected ? 'all' : item.subject.id);
-                  setSelectedComboKey('all');
-                  setCurrentPage(1);
-                }}
-                className={`text-left rounded-xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                onClick={() => openSubjectModal(item.subject.id)}
+                className={`text-left rounded-xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2.5 group ${
                   isSelected
                     ? 'bg-[#1746D1]/8 dark:bg-[#1746D1]/25 border-[#1746D1] dark:border-[#00DFFF] ring-2 ring-[#1746D1]/25 shadow-sm'
+                    : isTeacherSubject
+                    ? 'bg-gradient-to-br from-amber-50/70 via-white to-blue-50/40 dark:from-amber-950/25 dark:via-[#091540]/80 dark:to-[#091540]/60 border-amber-400/70 dark:border-amber-400/50 hover:border-[#087CFF] hover:shadow-md'
                     : 'bg-white dark:bg-[#091540]/60 border-[#E2E8F0] dark:border-[#1B317A] hover:border-[#087CFF] hover:shadow-xs'
                 }`}
               >
@@ -1021,8 +1177,15 @@ export default function AdminElectiveStatsSection({
                       <SubjectIcon name={item.subject.name} className="h-4.5 w-4.5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-extrabold font-heading text-sm text-[#14213D] dark:text-white truncate">
-                        {item.subject.name}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-extrabold font-heading text-sm text-[#14213D] dark:text-white truncate">
+                          {item.subject.name}
+                        </span>
+                        {isTeacherSubject && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#F26F21]/15 text-[#D95B12] dark:text-[#FF9E64] border border-[#F26F21]/30 text-[9px] font-extrabold shrink-0">
+                            Môn của bạn
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-[#64748B] dark:text-slate-400 font-semibold">
                         {item.explicitCount} đã ĐK • {item.defaultCount} phân ban
@@ -1117,6 +1280,10 @@ export default function AdminElectiveStatsSection({
                       Y:{item.tiers.tier4}
                     </span>
                     <span>Chưa thi:{item.tiers.untested}</span>
+                  </div>
+                  <div className="pt-1 text-[10px] font-extrabold text-[#1746D1] dark:text-cyan-300 opacity-85 group-hover:opacity-100 flex items-center justify-end gap-1">
+                    <span>Nhấn xem chi tiết &amp; danh sách</span>
+                    <ChevronRight className="h-3 w-3" />
                   </div>
                 </div>
               </button>
@@ -1567,6 +1734,327 @@ export default function AdminElectiveStatsSection({
           </div>
         )}
       </div>
+
+      {/* =================================================================== */}
+      {/* MODAL CHI TIẾT NHÓM HỌC SINH CHỌN MÔN (MỞ KHI NHẤN VÀO THẺ MÔN) */}
+      {/* =================================================================== */}
+      {inspectedSubjectItem && inspectedSubjectDetails && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-3 sm:p-6 animate-fade-in"
+          onClick={() => setInspectedSubjectId(null)}
+        >
+          <div
+            className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#0B1B55] border border-[#CBD5E1] dark:border-[#1B317A] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="bg-gradient-to-r from-[#0B1B55] via-[#1746D1] to-[#087CFF] text-white px-5 py-4 flex items-center justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                  <SubjectIcon name={inspectedSubjectItem.subject.name} className="h-6 w-6 text-[#00DFFF]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-extrabold font-heading text-base sm:text-lg text-white m-0 truncate">
+                      Chi tiết nhóm học sinh chọn môn {inspectedSubjectItem.subject.name}
+                    </h4>
+                    {teacherSubjectNameSet.has(inspectedSubjectItem.subject.name.trim().toLowerCase()) && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-400 text-[#0B1B55] text-[10px] font-black uppercase">
+                        Môn bạn giảng dạy
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-blue-100 m-0 mt-0.5 font-medium">
+                    Tổng {inspectedSubjectItem.countInMode} học sinh ({inspectedSubjectItem.explicitCount} đã tự đăng ký • {inspectedSubjectItem.defaultCount} mặc định phân ban) • Chiếm {inspectedSubjectItem.pctOfGrade}% tổng sĩ số
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportInspectedSubjectExcel}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-all"
+                >
+                  <Download className="h-3.5 w-3.5" /> Xuất Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectedSubjectId(null)}
+                  className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white cursor-pointer transition-colors"
+                  title="Đóng"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 overflow-y-auto space-y-5 flex-1">
+              {/* 5 Chỉ số tổng hợp */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div className="rounded-xl p-3 bg-[#F8FAFC] dark:bg-[#091540] border border-[#E2E8F0] dark:border-[#1B317A]">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B] dark:text-slate-400 block">
+                    Số HS chọn
+                  </span>
+                  <span className="text-xl font-black font-heading text-[#14213D] dark:text-white">
+                    {inspectedSubjectItem.countInMode}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 block">
+                    {inspectedSubjectItem.explicitCount} ĐK • {inspectedSubjectItem.defaultCount} phân ban
+                  </span>
+                </div>
+
+                <div className="rounded-xl p-3 bg-[#F8FAFC] dark:bg-[#091540] border border-[#E2E8F0] dark:border-[#1B317A]">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B] dark:text-slate-400 block">
+                    Lượt giải đề
+                  </span>
+                  <span className="text-xl font-black font-heading text-[#1746D1] dark:text-cyan-300">
+                    {inspectedSubjectItem.totalAttempts}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 block">
+                    Lượt làm bài môn này
+                  </span>
+                </div>
+
+                <div className="rounded-xl p-3 bg-[#F8FAFC] dark:bg-[#091540] border border-[#E2E8F0] dark:border-[#1B317A]">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B] dark:text-slate-400 block">
+                    Điểm TB môn
+                  </span>
+                  <span className="text-xl font-black font-heading text-emerald-600 dark:text-emerald-400">
+                    {inspectedSubjectItem.avgScore !== null ? inspectedSubjectItem.avgScore.toFixed(1) : '—'}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 block">
+                    Trên thang 10.0
+                  </span>
+                </div>
+
+                <div className="rounded-xl p-3 bg-[#F8FAFC] dark:bg-[#091540] border border-[#E2E8F0] dark:border-[#1B317A]">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B] dark:text-slate-400 block">
+                    Lượt học bài
+                  </span>
+                  <span className="text-xl font-black font-heading text-[#14213D] dark:text-white">
+                    {inspectedSubjectDetails.totalStudySessions}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 block">
+                    Tổng phiên học nhóm này
+                  </span>
+                </div>
+
+                <div className="rounded-xl p-3 bg-[#F8FAFC] dark:bg-[#091540] border border-[#E2E8F0] dark:border-[#1B317A]">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B] dark:text-slate-400 block">
+                    Chưa giải đề
+                  </span>
+                  <span className="text-xl font-black font-heading text-slate-600 dark:text-slate-300">
+                    {inspectedSubjectItem.tiers.untested}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 block">
+                    HS cần nhắc nhở
+                  </span>
+                </div>
+              </div>
+
+              {/* Phân tầng 4 nhóm tương tác + Phân bố Lớp / Môn đi kèm */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* Phân tầng 4 nhóm */}
+                <div className="lg:col-span-5 rounded-xl border border-[#E2E8F0] dark:border-[#1B317A] p-3.5 space-y-2.5 bg-[#F8FAFC]/60 dark:bg-[#091540]/60">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-[#14213D] dark:text-white">
+                      Lọc theo Phân tầng năng lực
+                    </span>
+                    {modalTierFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setModalTierFilter('all')}
+                        className="text-[11px] font-bold text-[#1746D1] dark:text-cyan-300 hover:underline cursor-pointer"
+                      >
+                        Xem tất cả
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {(['tier1', 'tier2', 'tier3', 'tier4', 'untested'] as TierKey[]).map((tk) => {
+                      const meta = TIER_META[tk];
+                      const count = inspectedSubjectItem.tiers[tk];
+                      const active = modalTierFilter === tk;
+                      return (
+                        <button
+                          key={tk}
+                          type="button"
+                          onClick={() => setModalTierFilter(active ? 'all' : tk)}
+                          className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
+                            active
+                              ? 'border-[#1746D1] ring-2 ring-[#1746D1]/25 bg-white dark:bg-[#10256E]'
+                              : `${meta.cardBg} ${meta.cardBorder}`
+                          }`}
+                        >
+                          <span className={`block text-[10px] font-extrabold ${meta.textColor}`}>
+                            {meta.shortLabel}
+                          </span>
+                          <span className="text-base font-black text-[#14213D] dark:text-white">
+                            {count} <span className="text-[10px] font-semibold opacity-75">HS</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Phân bố theo Lớp & Môn ghép cặp */}
+                <div className="lg:col-span-7 rounded-xl border border-[#E2E8F0] dark:border-[#1B317A] p-3.5 space-y-3 bg-[#F8FAFC]/60 dark:bg-[#091540]/60">
+                  <div>
+                    <span className="text-xs font-extrabold text-[#14213D] dark:text-white block mb-1.5">
+                      Phân bố theo Lớp ({inspectedSubjectDetails.classDistribution.length} lớp)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {inspectedSubjectDetails.classDistribution.map((cls) => {
+                        const active = modalClassFilter === cls.classId;
+                        return (
+                          <button
+                            key={cls.classId}
+                            type="button"
+                            onClick={() => setModalClassFilter(active ? 'all' : cls.classId)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[#1746D1] text-white border-[#1746D1]'
+                                : 'bg-white dark:bg-[#0B1B55] text-[#14213D] dark:text-slate-200 border-[#CBD5E1] dark:border-[#1B317A] hover:border-[#087CFF]'
+                            }`}
+                          >
+                            Lớp {cls.className}: <strong>{cls.total}</strong> HS
+                            {cls.avg !== null ? ` (${cls.avg}đ)` : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {inspectedSubjectDetails.partnerBreakdown.length > 0 && (
+                    <div>
+                      <span className="text-xs font-extrabold text-[#14213D] dark:text-white block mb-1.5">
+                        Môn tự chọn ghép cặp cùng {inspectedSubjectItem.subject.name}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {inspectedSubjectDetails.partnerBreakdown.map((pt) => (
+                          <span
+                            key={pt.id}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1746D1]/10 text-[#1746D1] dark:bg-cyan-500/20 dark:text-cyan-300 border border-[#1746D1]/20"
+                          >
+                            + {pt.name}: <strong>{pt.count}</strong> HS
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Thanh lọc & tìm kiếm danh sách học sinh trong Modal */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={modalSearch}
+                      onChange={(e) => setModalSearch(e.target.value)}
+                      placeholder="Tìm theo tên, MSHS, lớp, môn ghép..."
+                      className="pl-8 pr-3 py-1.5 rounded-xl border border-[#CBD5E1] dark:border-[#1B317A] bg-white dark:bg-[#091540] text-xs font-semibold text-[#14213D] dark:text-white focus:outline-none focus:border-[#1746D1] w-64"
+                    />
+                  </div>
+                  <select
+                    value={modalRegFilter}
+                    onChange={(e) => setModalRegFilter(e.target.value as any)}
+                    className="px-3 py-1.5 rounded-xl border border-[#CBD5E1] dark:border-[#1B317A] bg-white dark:bg-[#091540] text-xs font-bold text-[#14213D] dark:text-white"
+                  >
+                    <option value="all">Tất cả hình thức ({inspectedSubjectDetails.allStudentsInSubject.length})</option>
+                    <option value="explicit">Đã tự đăng ký</option>
+                    <option value="default">Mặc định phân ban</option>
+                  </select>
+                </div>
+                <span className="text-xs font-bold text-[#475569] dark:text-slate-300">
+                  Đang hiển thị <strong>{inspectedSubjectDetails.filteredList.length}</strong> / {inspectedSubjectDetails.allStudentsInSubject.length} học sinh
+                </span>
+              </div>
+
+              {/* Bảng danh sách học sinh chọn môn */}
+              <div className="rounded-xl border border-[#E2E8F0] dark:border-[#1B317A] overflow-hidden">
+                <div className="overflow-x-auto max-h-[360px]">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="sticky top-0 z-10 bg-[#F1F5F9] dark:bg-[#091540] text-[10px] font-extrabold uppercase text-[#475569] dark:text-slate-300 border-b border-[#E2E8F0] dark:border-[#1B317A]">
+                      <tr>
+                        <th className="py-2.5 px-3 text-center w-10">STT</th>
+                        <th className="py-2.5 px-3">Học sinh</th>
+                        <th className="py-2.5 px-3">Lớp</th>
+                        <th className="py-2.5 px-3">Môn ghép cặp</th>
+                        <th className="py-2.5 px-3 text-center">Hình thức</th>
+                        <th className="py-2.5 px-3 text-center">Lượt học</th>
+                        <th className="py-2.5 px-3 text-center">Giải đề</th>
+                        <th className="py-2.5 px-3 text-center">ĐTB môn</th>
+                        <th className="py-2.5 px-3">Phân tầng</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1B317A]">
+                      {inspectedSubjectDetails.filteredList.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="py-8 text-center text-slate-400 font-semibold italic">
+                            Không có học sinh nào khớp bộ lọc hiện tại.
+                          </td>
+                        </tr>
+                      ) : (
+                        inspectedSubjectDetails.filteredList.map((st, idx) => {
+                          const tMeta = TIER_META[st.subjectTier];
+                          return (
+                            <tr key={st.studentId} className="hover:bg-[#F8FAFC] dark:hover:bg-[#0D226B]/40">
+                              <td className="py-2.5 px-3 text-center font-mono text-slate-400 font-bold">
+                                {idx + 1}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="font-extrabold text-[#14213D] dark:text-white">{st.fullName}</div>
+                                <div className="text-[10px] font-mono text-[#64748B] dark:text-slate-400">{st.mshs}</div>
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-[#1746D1] dark:text-cyan-300">
+                                {st.className}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-[#14213D] dark:text-slate-200">
+                                + {st.otherSubject.name}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                {st.isExplicit ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                    Đã tự ĐK
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/80 dark:bg-slate-800 text-[#475569] dark:text-slate-300">
+                                    Phân ban
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold">
+                                {st.studySessions} lượt
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-extrabold text-[#1746D1] dark:text-cyan-300">
+                                {st.subjectAttempts} đề
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-black">
+                                {st.subjectAvg !== null ? st.subjectAvg.toFixed(2) : '—'}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${tMeta.badgeClass}`}>
+                                  {tMeta.shortLabel}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

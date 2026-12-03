@@ -1,4 +1,4 @@
-import { getSupabaseServerClient, verifySessionToken } from '@/lib/supabase';
+import { getSupabaseServerClient, verifySessionToken, fetchAllRows } from '@/lib/supabase';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import AdminDashboardClient from './AdminDashboardClient';
@@ -23,34 +23,48 @@ export default async function AdminDashboardPage() {
 
   const supabase = await getSupabaseServerClient();
 
-  // TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL
+  // TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL (VƯỢT GIỚI HẠN 1000 DÒNG MẶC ĐỊNH CỦA SUPABASE)
   const [
-    profilesRes,
-    auditLogsRes,
-    studyLogsRes,
-    studyProgressRes,
-    studentDetailsRes,
+    profilesData,
+    auditLogsData,
+    studyLogsData,
+    studyProgressData,
+    studentDetailsData,
     lessonsRes,
     classesRes,
     subjectsRes,
     teacherClassesRes,
     examsRes,
-    questionsRes,
-    examResultsRes,
+    questionsData,
+    examResultsData,
     metadataStore
   ] = await Promise.all([
-    supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-    supabase.from('audit_logs').select('*, actor:profiles(email)').order('created_at', { ascending: false }),
-    supabase.from('study_logs').select('*').order('created_at', { ascending: false }),
-    supabase.from('study_progress').select('student_id, lesson_id, completed'),
-    supabase.from('student_details').select('*'),
+    fetchAllRows((from, to) =>
+      supabase.from('profiles').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      supabase.from('audit_logs').select('*, actor:profiles(email)').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      supabase.from('study_logs').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      supabase.from('study_progress').select('student_id, lesson_id, completed').order('student_id', { ascending: true }).range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      supabase.from('student_details').select('*').order('student_id', { ascending: true }).range(from, to)
+    ),
     supabase.from('lessons').select('*'),
     supabase.from('classes').select('*').order('name', { ascending: true }),
     supabase.from('subjects').select('*').order('name', { ascending: true }),
     supabase.from('teacher_classes').select('*'),
     supabase.from('exams').select('*'),
-    supabase.from('questions').select('id, exam_id, question_type, level'),
-    supabase.from('exam_results').select('id, exam_id, student_id, score, correct_answers, total_questions, created_at').order('created_at', { ascending: false }),
+    fetchAllRows((from, to) =>
+      supabase.from('questions').select('id, exam_id, question_type, level').order('id', { ascending: true }).range(from, to)
+    ),
+    fetchAllRows((from, to) =>
+      supabase.from('exam_results').select('id, exam_id, student_id, score, correct_answers, total_questions, created_at').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+    ),
     getExamMetadataStore()
   ]);
 
@@ -107,18 +121,18 @@ export default async function AdminDashboardPage() {
       </div>
 
       <AdminDashboardClient
-        initialProfiles={profilesRes.data || []}
-        auditLogs={auditLogsRes.data || []}
-        studyLogs={studyLogsRes.data || []}
-        studyProgress={studyProgressRes.data || []}
-        studentDetails={studentDetailsRes.data || []}
+        initialProfiles={profilesData}
+        auditLogs={auditLogsData}
+        studyLogs={studyLogsData}
+        studyProgress={studyProgressData}
+        studentDetails={studentDetailsData}
         lessons={lessonsRes.data || []}
         initialClasses={classesRes.data || []}
         subjects={subjectsRes.data || []}
         initialTeacherClasses={teacherClassesRes.data || []}
         exams={examsRes.data || []}
-        questions={questionsRes.data || []}
-        examResults={examResultsRes.data || []}
+        questions={questionsData}
+        examResults={examResultsData}
         examMetadataStore={metadataStore}
         token={token}
         currentUserId={currentUserId}

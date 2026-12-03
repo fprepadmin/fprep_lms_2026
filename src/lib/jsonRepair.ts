@@ -15,34 +15,60 @@
  */
 
 /**
+ * Tiền xử lý HTML entities, ký tự ẩn và backslash xuống dòng Markdown
+ */
+function preprocessRawText(rawInput: string): string {
+  let text = rawInput.trim();
+
+  // 1. Giải mã HTML entities thường xuất hiện khi copy từ trình duyệt / ChatGPT / Gemini
+  text = text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&apos;/gi, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&ldquo;|&rdquo;/gi, '"')
+    .replace(/&lsquo;|&rsquo;/gi, "'")
+    .replace(/&#x([0-9a-fA-F]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ' ';
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ' ';
+    });
+
+  // 2. Loại bỏ ký tự ẩn (zero-width spaces, BOM) và chuẩn hóa non-breaking space
+  text = text
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u00A0\u2028\u2029]/g, ' ');
+
+  // 3. Xóa các dấu backslash thoát dòng Markdown vô hiệu ở cuối dòng (kể cả có khoảng trắng trước xuống dòng)
+  text = text.replace(/\\+[ \t]*(\r?\n)/g, '$1');
+  text = text.replace(/\\+[ \t]*$/g, '');
+
+  // 4. Loại bỏ các khối Markdown ```json ... ``` hoặc ``` ... ```
+  text = text.replace(/```(?:json|JSON)?([\s\S]*?)```/g, '$1').trim();
+
+  // 5. Chuyển đổi dấu ngoặc kép thông minh (Smart quotes) thành ASCII
+  text = text
+    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'");
+
+  return text;
+}
+
+/**
  * Hàm sửa chữa chuỗi JSON thô thành JSON hợp lệ
  */
 export function repairJsonString(rawInput: string): string {
   if (!rawInput || typeof rawInput !== 'string') return '';
 
-  let text = rawInput.trim();
+  let text = preprocessRawText(rawInput);
 
-  // 1. Tiền xử lý HTML entities thường xuất hiện khi copy từ trình duyệt / chat
-  text = text
-    .replace(/&#x20;/g, ' ')
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
-
-  // 2. Xóa các dấu backslash thoát dòng Markdown vô hiệu ở cuối dòng (\ \n hoặc \\\n)
-  text = text.replace(/\\+(\r?\n)/g, '$1');
-
-  // 3. Loại bỏ các khối Markdown ```json ... ``` hoặc ``` ... ```
-  text = text.replace(/```(?:json|JSON)?([\s\S]*?)```/g, '$1').trim();
-
-  // 4. Chuyển đổi dấu ngoặc kép thông minh (Smart quotes) thành ASCII
-  text = text
-    .replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/g, '"')
-    .replace(/[\u2018\u2019\u201A\u201B]/g, "'");
-
-  // 5. Trích xuất vùng JSON chính từ dấu [ đầu tiên đến ] cuối cùng (hoặc { đến })
+  // Trích xuất vùng JSON chính từ dấu [ đầu tiên đến ] cuối cùng (hoặc { đến })
   const firstBracket = text.indexOf('[');
   const lastBracket = text.lastIndexOf(']');
   const firstBrace = text.indexOf('{');
@@ -54,10 +80,10 @@ export function repairJsonString(rawInput: string): string {
     text = text.substring(firstBrace, lastBrace + 1);
   }
 
-  // 6. Xóa chú thích (Comments) an toàn ngoài chuỗi
+  // Xóa chú thích (Comments) an toàn ngoài chuỗi
   text = removeComments(text);
 
-  // 7. Duyệt phân tích theo máy trạng thái (State Machine) kết hợp Stack kiểm soát cấu trúc
+  // Duyệt phân tích theo máy trạng thái (State Machine) kết hợp Stack kiểm soát cấu trúc
   text = processJsonStateMachine(text);
 
   return text;
@@ -111,11 +137,11 @@ function removeComments(input: string): string {
   return result;
 }
 
-const LATEX_N_REGEX = /^(?:neq|ne|notin|nabla|not|natural|nexists|nu|nsubseteq|nsupseteq|nmid|ngtr|nless|nearrow|nwarrow)(?:[^a-zA-Z]|$)/i;
-const LATEX_T_REGEX = /^(?:times|to|tan|tanh|theta|text|textbf|textit|tau|top|triangle|tilde|tfrac|therefore|tag)(?:[^a-zA-Z]|$)/i;
+const LATEX_N_REGEX = /^(?:neq|ne|notin|nabla|not|natural|nexists|nu|nsubseteq|nsupseteq|nmid|ngtr|nless|nearrow|nwarrow|newline|nparallel|ncong|nsim|nvdash)(?:[^a-zA-Z]|$)/i;
+const LATEX_T_REGEX = /^(?:times|to|tan|tanh|theta|text|textbf|textit|textrm|textsf|texttt|tbinom|tau|top|triangle|triangleleft|triangleright|tilde|tfrac|therefore|tag)(?:[^a-zA-Z]|$)/i;
 const LATEX_F_REGEX = /^(?:frac|forall|flat|fbox|footnotesize)(?:[^a-zA-Z]|$)/i;
-const LATEX_B_REGEX = /^(?:bar|begin|beta|binom|bold|boldsymbol|bullet|bot|bmod|bigcap|bigcup|bigvee|bigwedge|big|Big|bigg|Bigg)(?:[^a-zA-Z]|$)/i;
-const LATEX_R_REGEX = /^(?:right|rho|rangle|rightarrow|Rightarrow|real|rfloor|rceil)(?:[^a-zA-Z]|$)/i;
+const LATEX_B_REGEX = /^(?:bar|begin|beta|binom|bold|boldsymbol|bullet|bot|bmod|boxed|bigcirc|bigstar|bmatrix|backsim|because|breve|bigcap|bigcup|bigvee|bigwedge|big|Big|bigg|Bigg)(?:[^a-zA-Z]|$)/i;
+const LATEX_R_REGEX = /^(?:right|rho|rangle|rightarrow|Rightarrow|real|rfloor|rceil|restriction|rvert|rVert)(?:[^a-zA-Z]|$)/i;
 
 function isLatexControlWord(char: string, remainingSubstr: string): boolean {
   if (char === 'n') return LATEX_N_REGEX.test(remainingSubstr);
@@ -214,6 +240,9 @@ function processJsonStateMachine(input: string): string {
           result += ',';
           i++;
         }
+      } else if (char === '\\') {
+        // Ký tự backslash đứng trơ trọi ngoài chuỗi JSON (do copy Markdown) -> bỏ qua
+        i++;
       } else {
         result += char;
         i++;
@@ -230,9 +259,33 @@ function processJsonStateMachine(input: string): string {
         }
 
         if (backslashCount % 2 === 0) {
-          // Dấu quote đóng chuỗi
-          inString = false;
-          result += '"';
+          // Kiểm tra ký tự non-whitespace tiếp theo để phân biệt " đóng chuỗi vs " viết nhầm trong nội dung
+          let lookAhead = i + 1;
+          let sawNewline = false;
+          while (lookAhead < input.length && /\s/.test(input[lookAhead])) {
+            if (input[lookAhead] === '\n') sawNewline = true;
+            lookAhead++;
+          }
+          const nextNonWs = lookAhead < input.length ? input[lookAhead] : '';
+
+          if (
+            nextNonWs === '' ||
+            nextNonWs === ',' ||
+            nextNonWs === '}' ||
+            nextNonWs === ']' ||
+            nextNonWs === ':'
+          ) {
+            // Dấu quote đóng chuỗi hợp lệ
+            inString = false;
+            result += '"';
+          } else if (sawNewline && (nextNonWs === '"' || nextNonWs === '{' || nextNonWs === '[')) {
+            // Đóng chuỗi và bổ sung dấu phẩy bị thiếu trước key/phần tử tiếp theo
+            inString = false;
+            result += '",';
+          } else {
+            // Dấu ngoặc kép viết trần bên trong nội dung văn bản (ví dụ: "Gọi "A" là...") -> escape thành \"
+            result += '\\"';
+          }
         } else {
           // Dấu quote này đã được escape hợp lệ (\" )
           result += '"';
@@ -319,15 +372,25 @@ export function extractQuestionsFallback(rawText: string): any[] {
   const questions: any[] = [];
   if (!rawText) return questions;
 
+  const cleanedText = removeComments(preprocessRawText(rawText));
+
   let inString = false;
   let depth = 0;
   let startIdx = -1;
 
-  for (let i = 0; i < rawText.length; i++) {
-    const char = rawText[i];
+  for (let i = 0; i < cleanedText.length; i++) {
+    const char = cleanedText[i];
 
-    if (char === '"' && (i === 0 || rawText[i - 1] !== '\\')) {
-      inString = !inString;
+    if (char === '"') {
+      let backslashCount = 0;
+      let k = i - 1;
+      while (k >= 0 && cleanedText[k] === '\\') {
+        backslashCount++;
+        k--;
+      }
+      if (backslashCount % 2 === 0) {
+        inString = !inString;
+      }
     }
 
     if (!inString) {
@@ -339,7 +402,7 @@ export function extractQuestionsFallback(rawText: string): any[] {
       } else if (char === '}') {
         depth--;
         if (depth === 0 && startIdx !== -1) {
-          const chunk = rawText.substring(startIdx, i + 1);
+          const chunk = cleanedText.substring(startIdx, i + 1);
           try {
             const repairedChunk = repairJsonString(chunk);
             const obj = JSON.parse(repairedChunk);
