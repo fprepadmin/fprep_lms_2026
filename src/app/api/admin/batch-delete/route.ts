@@ -11,10 +11,23 @@ async function verifyAdmin() {
   if (!token) return null;
 
   const payload = verifySessionToken(token);
-  if (payload && payload.role === 'admin') {
-    return payload.sub;
+  if (!payload || !payload.sub || payload.role !== 'admin') {
+    return null;
   }
-  return null;
+
+  // Xác minh lại vai trò thật trong DB
+  if (supabaseAdmin) {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('role')
+      .eq('id', payload.sub)
+      .maybeSingle();
+    if (profile?.role !== 'admin') {
+      return null;
+    }
+  }
+
+  return payload.sub;
 }
 
 export async function POST(request: Request) {

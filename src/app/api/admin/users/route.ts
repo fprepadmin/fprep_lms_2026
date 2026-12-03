@@ -5,28 +5,59 @@ import crypto from 'crypto';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-// Hàm helper để xác thực quyền admin của người dùng hiện tại
-async function verifyAdmin() {
+const PROTECTED_ROOT_ADMIN_EMAIL = 'fprep.fschool@gmail.com';
+
+// Hàm helper để xác thực quyền admin/HOD trực tiếp từ chữ ký JWT + vai trò thực trong CSDL
+async function verifyAdminContext(): Promise<{ userId: string; role: 'admin' | 'head_of_department' } | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get('supabase-jwt')?.value || '';
   if (!token) return null;
 
   const payload = verifySessionToken(token);
-  if (payload && (payload.role === 'admin' || payload.role === 'head_of_department')) {
-    return payload.sub; // Trả về admin hoặc HOD userId
+  if (!payload || !payload.sub) return null;
+
+  if (payload.role !== 'admin' && payload.role !== 'head_of_department') {
+    return null;
   }
-  return null;
+
+  // Xác minh lại vai trò thật trong DB để đảm bảo tài khoản đã bị thu hồi quyền không thể dùng token cũ
+  if (supabaseAdmin) {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('role')
+      .eq('id', payload.sub)
+      .maybeSingle();
+
+    const dbRole = profile?.role;
+    if (dbRole !== 'admin' && dbRole !== 'head_of_department') {
+      return null;
+    }
+    return { userId: payload.sub, role: dbRole };
+  }
+
+  return { userId: payload.sub, role: payload.role };
 }
 
 // 1. POST: Tạo tài khoản mới & phân quyền sẵn (Admin)
 export async function POST(request: Request) {
   try {
-    const adminId = await verifyAdmin();
-    if (!adminId) {
+    const actor = await verifyAdminContext();
+    if (!actor) {
       return NextResponse.json({ error: 'Bạn không có quyền truy cập quản trị hệ thống' }, { status: 403 });
     }
+    const adminId = actor.userId;
 
     const { email, role, fullName, fptName, classId, subjectId, classIds, gasUrl } = await request.json();
+
+    // Chống leo thang đặc quyền: chỉ Admin thực thụ mới được tạo hoặc gán quyền Admin
+    if (role === 'admin' && actor.role !== 'admin') {
+      return NextResponse.json({ error: 'Chỉ Quản trị viên hệ thống mới có quyền cấp vai trò Admin.' }, { status: 403 });
+    }
+
+    // Bảo vệ tài khoản Admin gốc không bị thay đổi vai trò qua API
+    if (email && email.trim().toLowerCase() === PROTECTED_ROOT_ADMIN_EMAIL && role !== 'admin') {
+      return NextResponse.json({ error: 'Không thể thay đổi vai trò của tài khoản Quản trị viên gốc.' }, { status: 403 });
+    }
 
     const finalFullName = (fullName && fullName.trim()) || email?.split('@')[0] || '';
     const finalFptName = (fptName && fptName.trim()) || email?.split('@')[0]?.toUpperCase() || '';
@@ -51,6 +82,9 @@ export async function POST(request: Request) {
     let isUpdate = false;
 
     if (existingProfile) {
+      if (existingProfile.role === 'admin' && actor.role !== 'admin') {
+        return NextResponse.json({ error: 'Bạn không có quyền ghi đè tài khoản Quản trị viên.' }, { status: 403 });
+      }
       targetUserId = existingProfile.id;
       isUpdate = true;
 
@@ -225,10 +259,11 @@ export async function POST(request: Request) {
 // 2. PUT: Cập nhật thông tin chi tiết (Email, Vai trò, Họ tên, Tên FPT) của tài khoản
 export async function PUT(request: Request) {
   try {
-    const adminId = await verifyAdmin();
-    if (!adminId) {
+    const actor = await verifyAdminContext();
+    if (!actor) {
       return NextResponse.json({ error: 'Bạn không có quyền truy cập quản trị hệ thống' }, { status: 403 });
     }
+    const adminId = actor.userId;
 
     const { userId, email, role, fullName, fptName, classId, subjectId, classIds, gasUrl } = await request.json();
 
@@ -240,16 +275,28 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Bạn không thể tự cập nhật vai trò của chính mình' }, { status: 400 });
     }
 
+    if (role === 'admin' && actor.role !== 'admin') {
+      return NextResponse.json({ error: 'Chỉ Quản trị viên hệ thống mới có quyền cấp vai trò Admin.' }, { status: 403 });
+    }
+
     if (!supabaseAdmin) {
       return NextResponse.json({ error: 'Database Admin Client chưa được cấu hình' }, { status: 500 });
     }
 
-    // Lấy thông tin cũ để ghi audit log
+    // Lấy thông tin cũ để kiểm tra quyền & ghi audit log
     const { data: oldProfile } = await supabaseAdmin
       .from('profiles')
       .select('email, role')
       .eq('id', userId)
       .single();
+
+    if (oldProfile?.email?.toLowerCase() === PROTECTED_ROOT_ADMIN_EMAIL) {
+      return NextResponse.json({ error: 'Tài khoản Quản trị viên gốc được bảo vệ, không thể chỉnh sửa.' }, { status: 403 });
+    }
+
+    if (oldProfile?.role === 'admin' && actor.role !== 'admin') {
+      return NextResponse.json({ error: 'Bạn không có quyền chỉnh sửa tài khoản Quản trị viên.' }, { status: 403 });
+    }
 
     // 1. Cập nhật profile (Email, Role)
     const updatePayload: any = { role };
@@ -385,10 +432,11 @@ export async function PUT(request: Request) {
 // 3. DELETE: Xóa hoàn toàn tài khoản khỏi hệ thống
 export async function DELETE(request: Request) {
   try {
-    const adminId = await verifyAdmin();
-    if (!adminId) {
+    const actor = await verifyAdminContext();
+    if (!actor) {
       return NextResponse.json({ error: 'Bạn không có quyền truy cập quản trị hệ thống' }, { status: 403 });
     }
+    const adminId = actor.userId;
 
     const { userId } = await request.json();
 
@@ -404,12 +452,20 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'Database Admin Client chưa được cấu hình' }, { status: 500 });
     }
 
-    // Lấy email trước khi xóa để lưu log
+    // Lấy email & role trước khi xóa để kiểm tra bảo vệ & lưu log
     const { data: targetProfile } = await supabaseAdmin
       .from('profiles')
       .select('email, role')
       .eq('id', userId)
       .single();
+
+    if (targetProfile?.email?.toLowerCase() === PROTECTED_ROOT_ADMIN_EMAIL) {
+      return NextResponse.json({ error: 'Tài khoản Quản trị viên gốc được bảo vệ, không thể xóa.' }, { status: 403 });
+    }
+
+    if (targetProfile?.role === 'admin' && actor.role !== 'admin') {
+      return NextResponse.json({ error: 'Bạn không có quyền xóa tài khoản Quản trị viên.' }, { status: 403 });
+    }
 
     // Xóa từ bảng profiles (tự động cascade xóa student_details, logs...)
     const { error: deleteError } = await supabaseAdmin

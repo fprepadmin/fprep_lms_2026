@@ -18,6 +18,9 @@ export default async function AdminLogsPage() {
   if (!payload || !payload.sub) {
     redirect('/');
   }
+  if (payload.role !== 'admin') {
+    redirect('/dashboard');
+  }
   const currentUserId = payload.sub;
 
   const supabase = await getSupabaseServerClient();

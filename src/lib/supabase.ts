@@ -56,51 +56,79 @@ export async function getSupabaseServerClient() {
 export const JWT_SECRET = process.env.SUPABASE_JWT_SECRET || 'fprep-lms-jwt-secret-secure-2026';
 
 /**
- * Xác thực token session một cách an toàn và nhất quán trên toàn bộ Server Components & API
+ * Xác thực token session một cách an toàn và nhất quán trên toàn bộ Server Components & API.
+ * Luôn yêu cầu chữ ký JWT hợp lệ — tuyệt đối không fallback sang jwt.decode() không kiểm chứng.
  */
 export function verifySessionToken(token: string): { sub: string; email?: string; role?: string; [key: string]: any } | null {
   if (!token) return null;
   try {
     const jwt = require('jsonwebtoken');
-    try {
-      return jwt.verify(token, JWT_SECRET) as any;
-    } catch {
-      try {
-        return jwt.verify(token, 'demo-jwt-secret-key-12345') as any;
-      } catch {
-        const decoded = jwt.decode(token) as any;
-        return decoded && decoded.sub ? decoded : null;
-      }
-    }
-  } catch (e) {
+    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    return decoded && decoded.sub ? decoded : null;
+  } catch {
     return null;
   }
 }
 
 /**
- * Lấy toàn bộ bản ghi từ một truy vấn Supabase vượt qua giới hạn mặc định 1000 dòng/request của PostgREST
+ * Lấy toàn bộ bản ghi từ một truy vấn Supabase vượt qua giới hạn mặc định 1000 dòng/request của PostgREST.
+ * Nếu truyền `totalCount` hoặc truy vấn có `count`, tự động chạy song song các trang còn lại để tránh timeout.
  */
 export async function fetchAllRows<T = any>(
-  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
-  pageSize = 1000
+  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; count?: number | null; error: any }>,
+  pageSize = 1000,
+  maxRows = 15000
 ): Promise<T[]> {
-  const allRows: T[] = [];
-  let from = 0;
+  try {
+    const firstRes = await buildQuery(0, pageSize - 1);
+    if (firstRes.error || !firstRes.data || firstRes.data.length === 0) {
+      return [];
+    }
 
-  while (true) {
-    const to = from + pageSize - 1;
-    const { data, error } = await buildQuery(from, to);
-    if (error || !data || data.length === 0) {
-      break;
+    const firstBatch = firstRes.data;
+    if (firstBatch.length < pageSize) {
+      return firstBatch;
     }
-    allRows.push(...data);
-    if (data.length < pageSize) {
-      break;
+
+    // Nếu có exact count, chạy song song tất cả các trang còn lại
+    if (typeof firstRes.count === 'number' && firstRes.count > pageSize) {
+      const cappedTotal = Math.min(firstRes.count, maxRows);
+      const promises: PromiseLike<{ data: T[] | null; count?: number | null; error: any }>[] = [];
+      for (let from = pageSize; from < cappedTotal; from += pageSize) {
+        const to = Math.min(from + pageSize - 1, cappedTotal - 1);
+        promises.push(buildQuery(from, to));
+      }
+      const results = await Promise.all(promises);
+      const allRows = [...firstBatch];
+      for (const r of results) {
+        if (!r.error && r.data && r.data.length > 0) {
+          allRows.push(...r.data);
+        }
+      }
+      return allRows;
     }
-    from += pageSize;
+
+    // Fallback tuần tự có giới hạn an toàn nếu không có count
+    const allRows: T[] = [...firstBatch];
+    let from = pageSize;
+    while (allRows.length < maxRows) {
+      const to = from + pageSize - 1;
+      const { data, error } = await buildQuery(from, to);
+      if (error || !data || data.length === 0) {
+        break;
+      }
+      allRows.push(...data);
+      if (data.length < pageSize) {
+        break;
+      }
+      from += pageSize;
+    }
+
+    return allRows;
+  } catch (err) {
+    console.warn('[fetchAllRows] Lỗi truy vấn phân trang:', err);
+    return [];
   }
-
-  return allRows;
 }
 
 export default supabase;

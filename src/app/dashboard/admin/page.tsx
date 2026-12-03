@@ -18,18 +18,22 @@ export default async function AdminDashboardPage() {
   if (!payload || !payload.sub) {
     redirect('/');
   }
+  if (payload.role !== 'admin') {
+    redirect('/dashboard');
+  }
   const currentUserId = payload.sub;
   const adminEmail = payload.email || 'Admin';
 
   const supabase = await getSupabaseServerClient();
 
-  // TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL (VƯỢT GIỚI HẠN 1000 DÒNG MẶC ĐỊNH CỦA SUPABASE)
+  // TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL (VƯỢT GIỚI HẠN 1000 DÒNG MẶC ĐỊNH CỦA SUPABASE, CHỐNG TIMEOUT)
   const [
-    profilesData,
-    auditLogsData,
+    profilesRes,
+    auditLogsRes,
+    studentElectiveLogsRes,
     studyLogsData,
     studyProgressData,
-    studentDetailsData,
+    studentDetailsRes,
     lessonsRes,
     classesRes,
     subjectsRes,
@@ -39,34 +43,67 @@ export default async function AdminDashboardPage() {
     examResultsData,
     metadataStore
   ] = await Promise.all([
+    supabase.from('profiles').select('id, email, role, created_at').order('created_at', { ascending: false }).limit(2000),
+    supabase.from('audit_logs').select('*, actor:profiles(email)').order('created_at', { ascending: false }).limit(500),
+    supabase
+      .from('audit_logs')
+      .select('id, target_id, target_table, action, new_values, created_at')
+      .eq('target_table', 'student_details')
+      .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
+      .order('created_at', { ascending: false })
+      .limit(2000),
     fetchAllRows((from, to) =>
-      supabase.from('profiles').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+      supabase
+        .from('study_logs')
+        .select('id, student_id, lesson_id, duration_seconds, created_at', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
     ),
     fetchAllRows((from, to) =>
-      supabase.from('audit_logs').select('*, actor:profiles(email)').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+      supabase
+        .from('study_progress')
+        .select('student_id, lesson_id, completed', { count: 'exact' })
+        .order('student_id', { ascending: true })
+        .range(from, to)
     ),
-    fetchAllRows((from, to) =>
-      supabase.from('study_logs').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
-    ),
-    fetchAllRows((from, to) =>
-      supabase.from('study_progress').select('student_id, lesson_id, completed').order('student_id', { ascending: true }).range(from, to)
-    ),
-    fetchAllRows((from, to) =>
-      supabase.from('student_details').select('*').order('student_id', { ascending: true }).range(from, to)
-    ),
+    supabase.from('student_details').select('*').limit(2000),
     supabase.from('lessons').select('*'),
     supabase.from('classes').select('*').order('name', { ascending: true }),
     supabase.from('subjects').select('*').order('name', { ascending: true }),
     supabase.from('teacher_classes').select('*'),
     supabase.from('exams').select('*'),
     fetchAllRows((from, to) =>
-      supabase.from('questions').select('id, exam_id, question_type, level').order('id', { ascending: true }).range(from, to)
+      supabase
+        .from('questions')
+        .select('id, exam_id, question_type, level', { count: 'exact' })
+        .order('id', { ascending: true })
+        .range(from, to)
     ),
     fetchAllRows((from, to) =>
-      supabase.from('exam_results').select('id, exam_id, student_id, score, correct_answers, total_questions, created_at').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to)
+      supabase
+        .from('exam_results')
+        .select('id, exam_id, student_id, score, correct_answers, total_questions, created_at', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to)
     ),
     getExamMetadataStore()
   ]);
+
+  // Hợp nhất auditLogs (500 log gần nhất + các log chọn tổ hợp học sinh, không trùng id)
+  const auditLogMap = new Map<string, any>();
+  (auditLogsRes.data || []).forEach((log: any) => {
+    if (log?.id) auditLogMap.set(log.id, log);
+  });
+  (studentElectiveLogsRes.data || []).forEach((log: any) => {
+    if (log?.id && !auditLogMap.has(log.id)) {
+      auditLogMap.set(log.id, log);
+    }
+  });
+  const mergedAuditLogs = Array.from(auditLogMap.values()).sort(
+    (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+  );
 
   return (
     <div className="space-y-6 w-full animate-fade-in">
@@ -121,11 +158,11 @@ export default async function AdminDashboardPage() {
       </div>
 
       <AdminDashboardClient
-        initialProfiles={profilesData}
-        auditLogs={auditLogsData}
+        initialProfiles={profilesRes.data || []}
+        auditLogs={mergedAuditLogs}
         studyLogs={studyLogsData}
         studyProgress={studyProgressData}
-        studentDetails={studentDetailsData}
+        studentDetails={studentDetailsRes.data || []}
         lessons={lessonsRes.data || []}
         initialClasses={classesRes.data || []}
         subjects={subjectsRes.data || []}
