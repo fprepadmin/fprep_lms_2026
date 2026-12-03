@@ -176,10 +176,11 @@ export default async function TeacherDashboardPage() {
 
     recentProgressWithNames = (recentProgRes.data || []).map((prog: any) => {
       const student = students.find((s: any) => s.student_id === prog.student_id);
+      const clsObj = Array.isArray(student?.classes) ? student.classes[0] : student?.classes;
       return {
         ...prog,
         student_name: student?.full_name || 'Học sinh',
-        class_name: student?.classes?.name || ''
+        class_name: clsObj?.name || ''
       };
     });
   }

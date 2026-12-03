@@ -839,7 +839,7 @@ export default function AdminElectiveStatsSection({
     const subId = inspectedSubjectItem.subject.id;
 
     // Tất cả học sinh trong chế độ regMode hiện tại có chọn môn này
-    const allStudentsInSubject = studentsInMode
+    const allStudentsInSubject = regFilteredStudents
       .filter((st) => st.elective1.id === subId || st.elective2.id === subId)
       .map((st) => {
         const isFirst = st.elective1.id === subId;
@@ -927,7 +927,7 @@ export default function AdminElectiveStatsSection({
     };
   }, [
     inspectedSubjectItem,
-    studentsInMode,
+    regFilteredStudents,
     modalTierFilter,
     modalClassFilter,
     modalRegFilter,
