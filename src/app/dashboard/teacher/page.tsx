@@ -1,4 +1,4 @@
-import { getSupabaseServerClient, verifySessionToken } from '@/lib/supabase';
+import { getSupabaseServerClient, verifySessionToken, fetchAllRows, fetchAllRowsByIds } from '@/lib/supabase';
 import { redirect } from 'next/navigation';
 import { 
   GraduationCap, Bell, Calendar, BookOpen, Users, 
@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import AnnouncementManager from './AnnouncementManager';
 import { getExamMetadataStore } from '@/lib/examAssignmentsStore';
-import { getTeacherDisplayName } from '@/lib/schoolUtils';
+import { getTeacherDisplayName, getOperatingAcademicYear } from '@/lib/schoolUtils';
 import {
   buildElectiveCatalog,
   pickElectiveIdsWithDefaults,
@@ -46,8 +46,8 @@ export default async function TeacherDashboardPage() {
     supportRequestsRes,
     announcementsRes,
     teacherAvatarLogRes,
-    studentSettingsLogsRes,
-    allStudentsRes,
+    studentSettingsLogsData,
+    allStudentsData,
     allSubjectsRes
   ] = await Promise.all([
     supabase.from('profiles').select('role, email').eq('id', teacherId).maybeSingle(),
@@ -62,14 +62,29 @@ export default async function TeacherDashboardPage() {
       .eq('target_id', teacherId)
       .order('created_at', { ascending: false })
       .limit(1),
-    supabase
-      .from('audit_logs')
-      .select('target_id, target_table, action, new_values, created_at')
-      .eq('target_table', 'student_details')
-      .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
-      .order('created_at', { ascending: false })
-      .limit(2000),
-    supabase.from('student_details').select('student_id, full_name, mshs, class_id, classes(id, name, group_type, academic_year)').limit(2000),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('audit_logs')
+          .select('target_id, target_table, action, new_values, created_at', { count: 'exact' })
+          .eq('target_table', 'student_details')
+          .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
+    ),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('student_details')
+          .select('student_id, full_name, mshs, class_id, classes(id, name, group_type, academic_year)', { count: 'exact' })
+          .order('student_id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
+    ),
     supabase.from('subjects').select('id, name, group_type').order('name')
   ]);
 
@@ -90,7 +105,7 @@ export default async function TeacherDashboardPage() {
 
   const assignments = assignmentsRes.data || [];
   const announcements = announcementsRes.data || [];
-  const allGradeStudents = allStudentsRes.data || [];
+  const allGradeStudents = allStudentsData || [];
   const allSubjects = allSubjectsRes.data || [];
 
   const classIds = Array.from(new Set(assignments.map((a: any) => a.class_id).filter(Boolean)));
@@ -104,11 +119,20 @@ export default async function TeacherDashboardPage() {
   const subjectIds = Array.from(new Set(assignments.map((a: any) => a.subject_id).filter(Boolean)));
   const assignedSubjects: string[] = Array.from(new Set(assignments.map((a: any) => a.subjects?.name).filter(Boolean)));
   const assignedClasses: string[] = Array.from(new Set(assignments.map((a: any) => a.classes?.name).filter(Boolean)));
-  const academicYear = assignments[0]?.classes?.academic_year || '2025 – 2026';
+  const academicYear = getOperatingAcademicYear(teacherClasses);
 
   // 2. Truy vấn học sinh & học liệu thuộc các lớp phụ trách (chỉ lấy các cột cần thiết để tránh phình RSC payload)
-  const [studentsRes, chaptersRes, examsRes, allExamsRes, examAssignmentsRes, metadataStore] = await Promise.all([
-    supabase.from('student_details').select('student_id, full_name, mshs, class_id, graduation_subjects, classes(id, name, group_type, academic_year)').in('class_id', classIds.length > 0 ? classIds : [crypto.randomUUID()]),
+  const [studentsData, chaptersRes, examsRes, allExamsRes, examAssignmentsRes, metadataStore] = await Promise.all([
+    fetchAllRowsByIds(
+      classIds,
+      (chunk, from, to) =>
+        supabase
+          .from('student_details')
+          .select('student_id, full_name, mshs, class_id, classes(id, name, group_type, academic_year)', { count: 'exact' })
+          .in('class_id', chunk)
+          .order('student_id', { ascending: true })
+          .range(from, to)
+    ),
     supabase.from('chapters').select('id, subject_id, lessons(id, title)').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
     supabase.from('exams').select('id, title, duration_minutes, created_at, subject_id, exam_type').in('subject_id', subjectIds.length > 0 ? subjectIds : [crypto.randomUUID()]),
     supabase.from('exams').select('id, title, subject_id, exam_type'),
@@ -116,7 +140,7 @@ export default async function TeacherDashboardPage() {
     getExamMetadataStore()
   ]);
 
-  const students = studentsRes.data || [];
+  const students = studentsData || [];
   const studentIds = students.map((s: any) => s.student_id);
   const chapters = chaptersRes.data || [];
   const exams = examsRes.data || [];
@@ -146,16 +170,44 @@ export default async function TeacherDashboardPage() {
   let rawAllStudyProgress: any[] = [];
 
   if (studentIds.length > 0) {
-    const [resultsRes, recentProgRes, studyLogsRes, allProgRes] = await Promise.all([
+    const [rawResultsData, recentProgRes, rawStudyLogsData, rawAllProgData] = await Promise.all([
       // Không select cột answers JSON để tránh vượt giới hạn 4.5MB RSC payload trên Vercel
-      supabase.from('exam_results').select('id, exam_id, student_id, score, created_at, exams(id, title, subject_id, exam_type)').in('student_id', studentIds),
-      supabase.from('study_progress').select('id, student_id, lesson_id, completed, last_accessed_at, lessons(id, title)').in('student_id', studentIds).eq('completed', true).order('last_accessed_at', { ascending: false }).limit(5),
-      supabase.from('study_logs').select('id, student_id, lesson_id, duration_seconds').in('student_id', studentIds).limit(5000),
-      supabase.from('study_progress').select('id, student_id, lesson_id, completed').in('student_id', studentIds).limit(5000)
+      fetchAllRowsByIds(
+        studentIds,
+        (chunk, from, to) =>
+          supabase
+            .from('exam_results')
+            .select('id, exam_id, student_id, score, created_at, exams(id, title, subject_id, exam_type)', { count: 'exact' })
+            .in('student_id', chunk)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+      ),
+      supabase.from('study_progress').select('id, student_id, lesson_id, completed, last_accessed_at, lessons(id, title)').in('student_id', studentIds.slice(0, 150)).eq('completed', true).order('last_accessed_at', { ascending: false }).limit(5),
+      fetchAllRowsByIds(
+        studentIds,
+        (chunk, from, to) =>
+          supabase
+            .from('study_logs')
+            .select('id, student_id, lesson_id, duration_seconds', { count: 'exact' })
+            .in('student_id', chunk)
+            .order('id', { ascending: true })
+            .range(from, to)
+      ),
+      fetchAllRowsByIds(
+        studentIds,
+        (chunk, from, to) =>
+          supabase
+            .from('study_progress')
+            .select('id, student_id, lesson_id, completed', { count: 'exact' })
+            .in('student_id', chunk)
+            .order('id', { ascending: true })
+            .range(from, to)
+      )
     ]);
 
     // Lọc kết quả làm bài thuộc đúng môn giáo viên dạy (dùng cho Hero & Phổ điểm môn dạy)
-    const rawResults = resultsRes.data || [];
+    const rawResults = rawResultsData || [];
     rawAllExamResults = rawResults;
     examResults = subjectIds.length > 0
       ? rawResults.filter((r: any) => {
@@ -164,8 +216,8 @@ export default async function TeacherDashboardPage() {
         })
       : rawResults;
 
-    rawAllStudyLogs = studyLogsRes.data || [];
-    rawAllStudyProgress = allProgRes.data || [];
+    rawAllStudyLogs = rawStudyLogsData || [];
+    rawAllStudyProgress = rawAllProgData || [];
 
     studyLogs = rawAllStudyLogs.filter(
       (l: any) => subjectLessonIdSet.size === 0 || !l.lesson_id || subjectLessonIdSet.has(l.lesson_id)
@@ -206,11 +258,18 @@ export default async function TeacherDashboardPage() {
   const canonicalTeacherSubjectIds = subjectIds.map((id) => aliasToCanonicalId.get(id) || id);
 
   const studentElectivesMap = new Map<string, string[]>();
-  (studentSettingsLogsRes.data || []).forEach((log: any) => {
+  (studentSettingsLogsData || []).forEach((log: any) => {
     if (!log.target_id || studentElectivesMap.has(log.target_id)) return;
     const resolvedIds = resolveElectiveSubjectIds(log.new_values?.elective_subject_ids, subjectById);
     if (resolvedIds.length > 0) {
       studentElectivesMap.set(log.target_id, resolvedIds);
+    }
+  });
+  [...students, ...allGradeStudents].forEach((st: any) => {
+    if (!st?.student_id || studentElectivesMap.has(st.student_id)) return;
+    const resolvedIds = resolveElectiveSubjectIds(st.graduation_subjects, subjectById);
+    if (resolvedIds.length > 0) {
+      studentElectivesMap.set(st.student_id, resolvedIds);
     }
   });
 
@@ -804,7 +863,7 @@ export default async function TeacherDashboardPage() {
         studentDetails={students}
         classes={teacherClasses}
         subjects={allSubjects}
-        auditLogs={studentSettingsLogsRes.data || []}
+        auditLogs={studentSettingsLogsData}
         exams={allExams}
         examResults={rawAllExamResults}
         studyLogs={rawAllStudyLogs}

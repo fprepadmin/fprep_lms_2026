@@ -1,5 +1,5 @@
 import React from 'react';
-import { getSupabaseServerClient, verifySessionToken } from '@/lib/supabase';
+import { getSupabaseServerClient, verifySessionToken, fetchAllRows, fetchAllRowsByIds } from '@/lib/supabase';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import TeacherLeaderboardClient from './TeacherLeaderboardClient';
@@ -68,24 +68,42 @@ export default async function TeacherLeaderboardPage() {
   const classIds = assignments.map((a: any) => a.class_id).filter(Boolean);
 
   // 4. Lấy danh sách toàn bộ học sinh để hỗ trợ bảng vàng theo từng môn toàn khối
-  const { data: students } = await supabase.from('student_details').select('*, classes(*)');
-  const studentList = students || [];
+  const studentList = await fetchAllRows(
+    (from, to) =>
+      supabase
+        .from('student_details')
+        .select('*, classes(*)', { count: 'exact' })
+        .order('student_id', { ascending: true })
+        .range(from, to),
+    1000,
+    10000
+  );
   const studentUserIds = studentList.map((s: any) => s.student_id);
 
   // 5. Lấy kết quả thi và profile học sinh kèm thông tin đề thi và môn học
-  const [examResultsRes, profilesRes] = await Promise.all([
-    supabase
-      .from('exam_results')
-      .select('*, exams(id, title, subject_id, exam_type, exam_category)')
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('profiles')
-      .select('*')
-      .in('id', studentUserIds.length > 0 ? studentUserIds : [crypto.randomUUID()])
+  const [examResults, studentProfiles] = await Promise.all([
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('exam_results')
+          .select('id, exam_id, student_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(id, title, subject_id, exam_type, exam_category)', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      20000
+    ),
+    fetchAllRowsByIds(
+      studentUserIds,
+      (chunk, from, to) =>
+        supabase
+          .from('profiles')
+          .select('*', { count: 'exact' })
+          .in('id', chunk)
+          .order('id', { ascending: true })
+          .range(from, to)
+    )
   ]);
-
-  const examResults = examResultsRes.data || [];
-  const studentProfiles = profilesRes.data || [];
 
   return (
     <div className="space-y-6 w-full animate-fade-in">

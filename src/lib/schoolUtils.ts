@@ -473,3 +473,105 @@ export function getClassBackgroundUrl(classInfo?: any, auditLogs?: any[]): strin
 
   return '';
 }
+
+/**
+ * Xác định năm học vận hành hiện tại (chuẩn niên khóa 1 năm, ví dụ: "2026 – 2027").
+ * Dựa theo thời gian thực (từ tháng 8 trở đi là năm học mới) và ưu tiên niên khóa mới nhất trong danh sách lớp nếu có.
+ */
+export function getOperatingAcademicYear(
+  classes?: Array<{ academic_year?: string | null }> | null,
+  referenceDate: Date = new Date()
+): string {
+  const year = referenceDate.getFullYear();
+  const month = referenceDate.getMonth(); // 0-indexed: 7 = tháng 8
+  const currentStartYear = month >= 7 ? year : year - 1;
+  const fallbackYear = `${currentStartYear} – ${currentStartYear + 1}`;
+
+  if (!classes || classes.length === 0) {
+    return fallbackYear;
+  }
+
+  let bestStartYear = currentStartYear;
+  for (const cls of classes) {
+    const raw = String(cls?.academic_year || '').trim();
+    const match = raw.match(/^(\d{4})\s*[-–]\s*(\d{4})$/);
+    if (!match) continue;
+    const start = parseInt(match[1], 10);
+    const end = parseInt(match[2], 10);
+    if (end - start === 1 && start >= bestStartYear) {
+      bestStartYear = start;
+    }
+  }
+
+  return `${bestStartYear} – ${bestStartYear + 1}`;
+}
+
+/**
+ * Xác định ban học chuẩn ('T' | 'X' | 'K') ưu tiên theo tên lớp (12T1..12T6, 12X1..12X4, 12K),
+ * fallback về group_type từ DB.
+ */
+export function resolveStudentTrack(
+  className?: string | null,
+  groupType?: string | null
+): 'T' | 'X' | 'K' {
+  const clsUpper = String(className || '').trim().toUpperCase();
+  if (/12K/.test(clsUpper)) return 'K';
+  if (/12X/.test(clsUpper)) return 'X';
+  if (/12T/.test(clsUpper)) return 'T';
+
+  const grp = String(groupType || '').trim().toUpperCase();
+  if (grp === 'K') return 'K';
+  if (grp === 'X') return 'X';
+  return 'T';
+}
+
+/**
+ * Lọc danh sách môn học mà học sinh được phép học & luyện đề theo đúng lớp/ban:
+ * - Tất cả các lớp (12T1..12T6, 12X1..12X4, 12K): Toán học, Lịch sử, Tin học, Ngữ văn, Tiếng Anh.
+ * - 12T1..12T6 (Ban T): thêm Vật lý, Hóa học, Sinh học.
+ * - 12X1..12X4 (Ban X): thêm Vật lý, Địa lý, Giáo dục kinh tế & pháp luật (GDKT & PL).
+ * - 12K (Ban K): thêm Địa lý, Giáo dục kinh tế & pháp luật (GDKT & PL).
+ */
+export function filterSubjectsForStudentClass<T extends { name?: string | null; group_type?: string | null }>(
+  allSubjects: T[],
+  className?: string | null,
+  groupType?: string | null
+): T[] {
+  const track = resolveStudentTrack(className, groupType);
+
+  return (allSubjects || []).filter((sub) => {
+    const name = String(sub?.name || '').trim().toLowerCase();
+    if (!name) return false;
+
+    // Các môn chung cho TẤT CẢ các lớp
+    const isMath = name.includes('toán');
+    const isHistory = name.includes('lịch sử') || name === 'sử';
+    const isIt = name.includes('tin học') || name === 'tin';
+    const isLit = name.includes('ngữ văn') || name === 'văn';
+    const isEng = name.includes('tiếng anh') || name === 'anh' || sub?.group_type === 'ENG';
+
+    if (isMath || isHistory || isIt || isLit || isEng) {
+      return true;
+    }
+
+    // Các môn phân hóa theo ban / lớp
+    const isPhysics = name.includes('vật lý') || name.includes('vật lí') || name === 'lý' || name === 'lí';
+    const isChemistry = name.includes('hóa học') || name.includes('hoá học') || name === 'hóa' || name === 'hoá';
+    const isBiology = name.includes('sinh học') || name === 'sinh';
+    const isGeography = name.includes('địa lý') || name.includes('địa lí') || name === 'địa';
+    const isEconLaw =
+      name.includes('giáo dục kinh tế') ||
+      name.includes('kinh tế & pháp luật') ||
+      name.includes('kinh tế và pháp luật') ||
+      name.includes('gdkt');
+
+    if (track === 'T') {
+      return isPhysics || isChemistry || isBiology;
+    }
+    if (track === 'X') {
+      return isPhysics || isGeography || isEconLaw;
+    }
+    // track === 'K'
+    return isGeography || isEconLaw;
+  });
+}

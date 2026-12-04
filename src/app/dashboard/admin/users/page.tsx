@@ -1,5 +1,5 @@
 import React from 'react';
-import { getSupabaseServerClient, verifySessionToken } from '@/lib/supabase';
+import { getSupabaseServerClient, verifySessionToken, fetchAllRows } from '@/lib/supabase';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import AdminDashboardClient from '../AdminDashboardClient';
@@ -28,16 +28,35 @@ export default async function AdminUsersPage() {
 
   // TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL
   const [
-    profilesRes,
+    profilesData,
     auditLogsRes,
-    studentDetailsRes,
+    studentDetailsData,
     classesRes,
     subjectsRes,
     teacherClassesRes
   ] = await Promise.all([
-    supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-    supabase.from('audit_logs').select('*, actor:profiles(email)').order('created_at', { ascending: false }),
-    supabase.from('student_details').select('*'),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('profiles')
+          .select('*', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
+    ),
+    supabase.from('audit_logs').select('*, actor:profiles(email)').order('created_at', { ascending: false }).limit(500),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('student_details')
+          .select('*', { count: 'exact' })
+          .order('student_id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
+    ),
     supabase.from('classes').select('*').order('name', { ascending: true }),
     supabase.from('subjects').select('*').order('name', { ascending: true }),
     supabase.from('teacher_classes').select('*')
@@ -66,16 +85,16 @@ export default async function AdminUsersPage() {
           </div>
 
           <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 text-xs shrink-0 self-start sm:self-center">
-            <span className="font-extrabold text-white">Tổng: {profilesRes.data?.length || 0} tài khoản</span>
+            <span className="font-extrabold text-white">Tổng: {profilesData.length} tài khoản</span>
           </div>
         </div>
       </div>
 
       <AdminDashboardClient
-        initialProfiles={profilesRes.data || []}
+        initialProfiles={profilesData}
         auditLogs={auditLogsRes.data || []}
         studyLogs={[]}
-        studentDetails={studentDetailsRes.data || []}
+        studentDetails={studentDetailsData}
         lessons={[]}
         initialClasses={classesRes.data || []}
         subjects={subjectsRes.data || []}

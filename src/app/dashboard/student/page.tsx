@@ -19,7 +19,7 @@ import StatCard from '@/components/shared/StatCard';
 import SectionHeading from '@/components/shared/SectionHeading';
 import QuickAccessCard from '@/components/shared/QuickAccessCard';
 import { calculateGamification } from '@/lib/gamification';
-import { getSubjectColorTheme } from '@/lib/schoolUtils';
+import { getSubjectColorTheme, filterSubjectsForStudentClass } from '@/lib/schoolUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -121,10 +121,8 @@ export default async function StudentDashboardPage() {
     supabase.from('study_progress').select('student_id, completed').eq('completed', true),
     // Bảng vàng: Điểm thi tất cả
     supabase.from('exam_results').select('id, student_id, exam_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(id, title, subject_id, exam_type)').order('created_at', { ascending: false }),
-    // Danh sách môn học theo phân ban (Học sinh lớp tự nhiên được cập nhật thêm môn Tiếng Anh và Lịch Sử)
-    groupType === 'X'
-      ? supabase.from('subjects').select('*').in('group_type', ['X', 'ENG']).order('name')
-      : supabase.from('subjects').select('*').or('group_type.eq.T,group_type.eq.ENG,name.ilike.%sử%').order('name'),
+    // Toàn bộ môn học (sẽ lọc chuẩn theo lớp & phân ban bằng filterSubjectsForStudentClass)
+    supabase.from('subjects').select('*').order('name'),
     // Danh sách chương & bài học
     supabase.from('chapters').select('id, subject_id, lessons(id)').order('order_index', { ascending: true }),
     // Danh sách đề thi
@@ -148,10 +146,11 @@ export default async function StudentDashboardPage() {
   const announcements = announcementsRes.data || [];
   const recentProgress = recentProgressRes.data || [];
   const examResults = examResultsRes.data || [];
-  const subjects = subjectsRes.data || [];
+  const rawSubjects = subjectsRes.data || [];
   const chapters = chaptersRes.data || [];
   const exams = examsRes.data || [];
-  const allSubjects = (allSubjectsRes.data || []).length > 0 ? (allSubjectsRes.data || []) : subjects;
+  const allSubjects = (allSubjectsRes.data || []).length > 0 ? (allSubjectsRes.data || []) : rawSubjects;
+  const subjects = filterSubjectsForStudentClass(allSubjects, className, groupType);
 
   // Ảnh đại diện & 2 môn tự chọn đã lưu của học sinh
   const savedProfileSettings = profileSettingsRes.data?.[0]?.new_values || {};

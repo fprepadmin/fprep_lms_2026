@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { supabaseAdmin, getSupabaseServerClient, verifySessionToken } from '@/lib/supabase';
 import StudentDashboardClient from '../StudentDashboardClient';
-import { BookOpen } from 'lucide-react';
+import { filterSubjectsForStudentClass } from '@/lib/schoolUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,27 +32,23 @@ export default async function StudentSubjectsPage() {
     .eq('student_id', studentId)
     .maybeSingle();
 
+  const className = studentDetail?.classes?.name || '';
   const groupType = studentDetail?.classes?.group_type || 'T';
 
   // 3. TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL
-  // Học sinh lớp tự nhiên (Ban T) được cập nhật thêm môn Tiếng Anh và Lịch Sử
-  const subjectsQuery = groupType === 'X'
-    ? supabase.from('subjects').select('*').in('group_type', ['X', 'ENG']).order('name')
-    : supabase.from('subjects').select('*').or('group_type.eq.T,group_type.eq.ENG,name.ilike.%sử%').order('name');
-
   const [
     subjectsRes,
     chaptersRes,
     progressRes,
     examsRes
   ] = await Promise.all([
-    subjectsQuery,
+    supabase.from('subjects').select('*').order('name'),
     supabase.from('chapters').select('*, lessons(*)').order('order_index', { ascending: true }),
     supabase.from('study_progress').select('*').eq('student_id', studentId),
     supabase.from('exams').select('*')
   ]);
 
-  const subjects = subjectsRes.data || [];
+  const subjects = filterSubjectsForStudentClass(subjectsRes.data || [], className, groupType);
   const subjectIds = new Set(subjects.map((s: any) => s.id));
   const chapters = (chaptersRes.data || []).filter((c: any) => subjectIds.has(c.subject_id));
   const progress = progressRes.data || [];

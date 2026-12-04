@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { supabaseAdmin, getSupabaseServerClient, verifySessionToken } from '@/lib/supabase';
 import { Users } from 'lucide-react';
 import ClassroomClient from './ClassroomClient';
-import { getTeacherDisplayName } from '@/lib/schoolUtils';
+import { getTeacherDisplayName, filterSubjectsForStudentClass } from '@/lib/schoolUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,8 +57,8 @@ export default async function ClassroomPage() {
     supabase.from('teacher_classes').select('*, subjects(*)').eq('class_id', studentDetail.class_id),
     // Thông báo
     supabase.from('announcements').select('*').or(`target_type.eq.all,and(target_type.eq.individual,target_user_id.eq.${studentId}),target_type.is.null`).order('created_at', { ascending: false }),
-    // Môn học thuộc ban
-    supabase.from('subjects').select('id, name').in('group_type', groupType === 'X' ? ['X', 'ENG'] : ['T', 'ENG']),
+    // Toàn bộ môn học (lọc chuẩn theo lớp & phân ban bên dưới)
+    supabase.from('subjects').select('id, name, group_type').order('name'),
     // Kết quả thi của học sinh hiện tại
     supabase.from('exam_results').select('*').eq('student_id', studentId)
   ]);
@@ -66,7 +66,7 @@ export default async function ClassroomPage() {
   const classmates = classmatesRes.data || [];
   const rawTeacherAssignments = rawTeacherAssignmentsRes.data || [];
   const announcements = announcementsRes.data || [];
-  const subjects = subjectsRes.data || [];
+  const subjects = filterSubjectsForStudentClass(subjectsRes.data || [], classInfo.name, groupType);
   const examResults = examResultsRes.data || [];
 
   // Lấy thông tin & hồ sơ giáo viên phụ trách

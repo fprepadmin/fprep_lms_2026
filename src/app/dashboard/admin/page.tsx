@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import AdminDashboardClient from './AdminDashboardClient';
 import { Shield, Sparkles, Activity, CheckCircle2, Calendar } from 'lucide-react';
 import { getExamMetadataStore } from '@/lib/examAssignmentsStore';
+import { getOperatingAcademicYear } from '@/lib/schoolUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,12 +29,12 @@ export default async function AdminDashboardPage() {
 
   // TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL (VƯỢT GIỚI HẠN 1000 DÒNG MẶC ĐỊNH CỦA SUPABASE, CHỐNG TIMEOUT)
   const [
-    profilesRes,
+    profilesData,
     auditLogsRes,
-    studentElectiveLogsRes,
+    studentElectiveLogsData,
     studyLogsData,
     studyProgressData,
-    studentDetailsRes,
+    studentDetailsData,
     lessonsRes,
     classesRes,
     subjectsRes,
@@ -43,15 +44,31 @@ export default async function AdminDashboardPage() {
     examResultsData,
     metadataStore
   ] = await Promise.all([
-    supabase.from('profiles').select('id, email, role, created_at').order('created_at', { ascending: false }).limit(2000),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('profiles')
+          .select('id, email, role, created_at', { count: 'exact' })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
+    ),
     supabase.from('audit_logs').select('id, actor_id, action, target_table, target_id, new_values, created_at, actor:profiles(email)').order('created_at', { ascending: false }).limit(300),
-    supabase
-      .from('audit_logs')
-      .select('id, target_id, target_table, action, new_values, created_at')
-      .eq('target_table', 'student_details')
-      .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
-      .order('created_at', { ascending: false })
-      .limit(2000),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('audit_logs')
+          .select('id, target_id, target_table, action, new_values, created_at', { count: 'exact' })
+          .eq('target_table', 'student_details')
+          .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
+    ),
     fetchAllRows(
       (from, to) =>
         supabase
@@ -61,7 +78,7 @@ export default async function AdminDashboardPage() {
           .order('id', { ascending: true })
           .range(from, to),
       1000,
-      4000
+      6000
     ),
     fetchAllRows(
       (from, to) =>
@@ -69,13 +86,23 @@ export default async function AdminDashboardPage() {
           .from('study_progress')
           .select('student_id, lesson_id, completed', { count: 'exact' })
           .order('student_id', { ascending: true })
+          .order('lesson_id', { ascending: true })
           .range(from, to),
       1000,
-      4000
+      6000
     ),
-    supabase.from('student_details').select('student_id, mshs, full_name, class_id, graduation_subjects').limit(2000),
+    fetchAllRows(
+      (from, to) =>
+        supabase
+          .from('student_details')
+          .select('student_id, mshs, full_name, class_id', { count: 'exact' })
+          .order('student_id', { ascending: true })
+          .range(from, to),
+      1000,
+      10000
+    ),
     supabase.from('lessons').select('id, title, chapter_id'),
-    supabase.from('classes').select('id, name, group_type, academic_year, background_url').order('name', { ascending: true }),
+    supabase.from('classes').select('id, name, group_type, academic_year').order('name', { ascending: true }),
     supabase.from('subjects').select('id, name, group_type').order('name', { ascending: true }),
     supabase.from('teacher_classes').select('id, teacher_id, class_id, subject_id'),
     supabase.from('exams').select('id, title, subject_id, exam_type, duration_minutes, created_at'),
@@ -87,7 +114,7 @@ export default async function AdminDashboardPage() {
           .order('id', { ascending: true })
           .range(from, to),
       1000,
-      10000
+      15000
     ),
     fetchAllRows(
       (from, to) =>
@@ -98,10 +125,12 @@ export default async function AdminDashboardPage() {
           .order('id', { ascending: true })
           .range(from, to),
       1000,
-      10000
+      20000
     ),
     getExamMetadataStore()
   ]);
+
+  const operatingAcademicYear = getOperatingAcademicYear(classesRes.data);
 
   // Cắt gọn new_values trong auditLogs để tránh RSC payload vượt giới hạn 4.5MB trên Vercel
   const trimAuditLog = (log: any) => {
@@ -138,7 +167,7 @@ export default async function AdminDashboardPage() {
   (auditLogsRes.data || []).forEach((log: any) => {
     if (log?.id) auditLogMap.set(log.id, trimAuditLog(log));
   });
-  (studentElectiveLogsRes.data || []).forEach((log: any) => {
+  (studentElectiveLogsData || []).forEach((log: any) => {
     if (log?.id && !auditLogMap.has(log.id)) {
       auditLogMap.set(log.id, trimAuditLog(log));
     }
@@ -187,7 +216,7 @@ export default async function AdminDashboardPage() {
               <Calendar className="h-4 w-4 text-emerald-300" />
               <div>
                 <span className="text-[10px] text-blue-200 block uppercase font-bold">Năm học vận hành</span>
-                <span className="font-extrabold text-white">Niên khóa 2025 – 2026</span>
+                <span className="font-extrabold text-white">Niên khóa {operatingAcademicYear}</span>
               </div>
             </div>
 
@@ -200,11 +229,11 @@ export default async function AdminDashboardPage() {
       </div>
 
       <AdminDashboardClient
-        initialProfiles={profilesRes.data || []}
+        initialProfiles={profilesData}
         auditLogs={mergedAuditLogs}
         studyLogs={studyLogsData}
         studyProgress={studyProgressData}
-        studentDetails={studentDetailsRes.data || []}
+        studentDetails={studentDetailsData}
         lessons={lessonsRes.data || []}
         initialClasses={classesRes.data || []}
         subjects={subjectsRes.data || []}

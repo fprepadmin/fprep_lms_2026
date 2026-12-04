@@ -131,4 +131,32 @@ export async function fetchAllRows<T = any>(
   }
 }
 
+/**
+ * Truy vấn toàn bộ bản ghi theo danh sách ID lớn: tự động chia nhỏ mảng ID (tránh lỗi URL quá dài)
+ * và phân trang từng chunk để vượt qua giới hạn 1000 dòng/request của PostgREST.
+ */
+export async function fetchAllRowsByIds<T = any>(
+  ids: string[],
+  buildQuery: (chunk: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; count?: number | null; error: any }>,
+  chunkSize = 150,
+  pageSize = 1000,
+  maxRowsPerChunk = 15000
+): Promise<T[]> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    chunks.push(uniqueIds.slice(i, i + chunkSize));
+  }
+
+  const results = await Promise.all(
+    chunks.map((chunk) =>
+      fetchAllRows<T>((from, to) => buildQuery(chunk, from, to), pageSize, maxRowsPerChunk)
+    )
+  );
+
+  return results.flat();
+}
+
 export default supabase;
