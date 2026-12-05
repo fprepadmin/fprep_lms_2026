@@ -1,5 +1,5 @@
 import React from 'react';
-import { getSupabaseServerClient, verifySessionToken, fetchAllRows, fetchAllRowsByIds } from '@/lib/supabase';
+import { getSupabaseServerClient, verifySessionToken, fetchAllRowsByIds } from '@/lib/supabase';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import TeacherStudentsClient from './TeacherStudentsClient';
@@ -48,20 +48,43 @@ export default async function TeacherStudentsPage() {
     assignmentQuery = assignmentQuery.eq('teacher_id', teacherId);
   }
 
+  const [
+    assignmentsRes,
+    allClassesRes,
+    allTeachersRes,
+    chaptersRes,
+    allExamsRes,
+    examAssignmentsRes
+  ] = await Promise.all([
+    assignmentQuery,
+    supabase.from('classes').select('id, name, group_type, academic_year').order('name'),
+    supabase.from('profiles').select('id, email, role').in('role', ['teacher', 'head_of_department']),
+    supabase.from('chapters').select('id, title, subject_id, order_index, lessons(id, title, chapter_id, order_index)'),
+    supabase.from('exams').select('id, title, subject_id, exam_type, duration_minutes, created_at, subjects(id, name)').order('created_at', { ascending: false }),
+    supabase.from('exam_assignments').select('id, exam_id, class_id, teacher_id, due_date, start_date, note, score_weight, created_at, classes(id, name)')
+  ]);
+
+  const assignments = assignmentsRes.data || [];
+  const allClasses = allClassesRes.data || [];
+  const allTeachers = allTeachersRes.data || [];
+  const chapters = chaptersRes.data || [];
+  const allExams = allExamsRes.data || [];
+  const examAssignments = examAssignmentsRes.data || [];
+
   const classIds = assignments.map((a: any) => a.class_id).filter(Boolean);
   const studentList = await fetchAllRowsByIds(
     classIds,
     (chunk, from, to) =>
       supabase
         .from('student_details')
-        .select('*, classes(*)', { count: 'exact' })
+        .select('student_id, mshs, full_name, class_id, classes(id, name, group_type, academic_year)', { count: 'exact' })
         .in('class_id', chunk)
         .order('student_id', { ascending: true })
         .range(from, to)
   );
   const studentUserIds = studentList.map((s: any) => s.student_id);
 
-  // 2. TỐI ƯU TRUY VẤN SONG SONG CHO CÁC DỮ LIỆU CÒN LẠI (VƯỢT GIỚI HẠN 1000 DÒNG)
+  // 2. TỐI ƯU TRUY VẤN SONG SONG CHO CÁC DỮ LIỆU CÒN LẠI (CHỈ SELECT CÁC CỘT CẦN THIẾT ĐỂ TRÁNH VƯỢT GIỚI HẠN PAYLOAD SERVER COMPONENT)
   const [
     studentProfilesData,
     progressData,
@@ -73,78 +96,43 @@ export default async function TeacherStudentsPage() {
       (chunk, from, to) =>
         supabase
           .from('profiles')
-          .select('*', { count: 'exact' })
+          .select('id, email, role', { count: 'exact' })
           .in('id', chunk)
           .order('id', { ascending: true })
           .range(from, to)
     ),
-    isHOD
-      ? fetchAllRows(
-          (from, to) =>
-            supabase
-              .from('study_progress')
-              .select('*, lessons(*)', { count: 'exact' })
-              .order('id', { ascending: true })
-              .range(from, to),
-          1000,
-          10000
-        )
-      : fetchAllRowsByIds(
-          studentUserIds,
-          (chunk, from, to) =>
-            supabase
-              .from('study_progress')
-              .select('*, lessons(*)', { count: 'exact' })
-              .in('student_id', chunk)
-              .order('id', { ascending: true })
-              .range(from, to)
-        ),
-    isHOD
-      ? fetchAllRows(
-          (from, to) =>
-            supabase
-              .from('study_logs')
-              .select('*, lessons(*)', { count: 'exact' })
-              .order('created_at', { ascending: false })
-              .order('id', { ascending: true })
-              .range(from, to),
-          1000,
-          10000
-        )
-      : fetchAllRowsByIds(
-          studentUserIds,
-          (chunk, from, to) =>
-            supabase
-              .from('study_logs')
-              .select('*, lessons(*)', { count: 'exact' })
-              .in('student_id', chunk)
-              .order('created_at', { ascending: false })
-              .order('id', { ascending: true })
-              .range(from, to)
-        ),
-    isHOD
-      ? fetchAllRows(
-          (from, to) =>
-            supabase
-              .from('exam_results')
-              .select('id, exam_id, student_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(*)', { count: 'exact' })
-              .order('created_at', { ascending: false })
-              .order('id', { ascending: true })
-              .range(from, to),
-          1000,
-          20000
-        )
-      : fetchAllRowsByIds(
-          studentUserIds,
-          (chunk, from, to) =>
-            supabase
-              .from('exam_results')
-              .select('id, exam_id, student_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(*)', { count: 'exact' })
-              .in('student_id', chunk)
-              .order('created_at', { ascending: false })
-              .order('id', { ascending: true })
-              .range(from, to)
-        )
+    fetchAllRowsByIds(
+      studentUserIds,
+      (chunk, from, to) =>
+        supabase
+          .from('study_progress')
+          .select('id, student_id, lesson_id, completed, last_accessed_at', { count: 'exact' })
+          .in('student_id', chunk)
+          .order('id', { ascending: true })
+          .range(from, to)
+    ),
+    fetchAllRowsByIds(
+      studentUserIds,
+      (chunk, from, to) =>
+        supabase
+          .from('study_logs')
+          .select('id, student_id, lesson_id, duration_seconds, created_at', { count: 'exact' })
+          .in('student_id', chunk)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+    ),
+    fetchAllRowsByIds(
+      studentUserIds,
+      (chunk, from, to) =>
+        supabase
+          .from('exam_results')
+          .select('id, exam_id, student_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(id, title, subject_id, exam_type, duration_minutes, subjects(id, name))', { count: 'exact' })
+          .in('student_id', chunk)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to)
+    )
   ]);
 
   return (

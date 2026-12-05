@@ -57,7 +57,7 @@ export default async function TeacherLeaderboardPage() {
     supabase.from('subjects').select('*').order('name'),
     assignmentQuery,
     supabase.from('classes').select('*').order('name'),
-    supabase.from('exams').select('*, subjects(*)').order('created_at', { ascending: false })
+    supabase.from('exams').select('id, title, subject_id, exam_type, created_at, subjects(id, name)').order('created_at', { ascending: false })
   ]);
 
   const allSubjects = subjectsRes.data || [];
@@ -86,7 +86,7 @@ export default async function TeacherLeaderboardPage() {
       (from, to) =>
         supabase
           .from('exam_results')
-          .select('id, exam_id, student_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(id, title, subject_id, exam_type, exam_category)', { count: 'exact' })
+          .select('id, exam_id, student_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(id, title, subject_id, exam_type)', { count: 'exact' })
           .order('created_at', { ascending: false })
           .order('id', { ascending: true })
           .range(from, to),
@@ -119,7 +119,7 @@ export default async function TeacherLeaderboardPage() {
         students={studentList}
         studentProfiles={studentProfiles}
         exams={allExams}
-        examResults={examResults}
+        examResults={examResults as any}
       />
     </div>
   );

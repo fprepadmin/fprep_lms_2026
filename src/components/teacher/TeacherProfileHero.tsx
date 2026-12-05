@@ -298,7 +298,7 @@ export default function TeacherProfileHero({
               </div>
 
               <h1 className="text-xl sm:text-2xl font-black font-heading text-white tracking-tight leading-snug m-0 truncate">
-                Thầy/Cô {teacherFullName}
+                {roleLabel}: {teacherFullName}
               </h1>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">

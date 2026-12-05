@@ -43,7 +43,7 @@ export default async function StudentLeaderboardPage() {
   const [examResultsRes, profilesRes] = await Promise.all([
     supabase
       .from('exam_results')
-      .select('*, exams(id, title, subject_id, exam_type, exam_category)')
+      .select('id, exam_id, student_id, score, correct_answers, total_questions, time_spent_seconds, created_at, exams(id, title, subject_id, exam_type)')
       .order('created_at', { ascending: false }),
     supabase
       .from('profiles')
@@ -69,7 +69,7 @@ export default async function StudentLeaderboardPage() {
         students={studentList}
         studentProfiles={studentProfiles}
         exams={allExams}
-        examResults={examResults}
+        examResults={examResults as any}
       />
     </div>
   );

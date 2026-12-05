@@ -13,6 +13,7 @@ import {
 import ExcelImportModal from '@/components/student/ExcelImportModal';
 import StudentSubmissionDetailModal, { SubmissionData } from '@/components/exam/StudentSubmissionDetailModal';
 import StudentAttemptsModal, { StudentAttemptItem } from '@/components/exam/StudentAttemptsModal';
+import { useAutoRefreshOnExamResults } from '@/hooks/useAutoRefreshOnExamResults';
 
 interface Assignment {
   id: string;
@@ -86,6 +87,7 @@ export default function TeacherStudentsClient({
 }: TeacherStudentsClientProps) {
   const isHOD = userRole === 'head_of_department';
   const supabase = createSupabaseClient(token);
+  useAutoRefreshOnExamResults();
 
   // ----------------------------------------------------
   // TRẠNG THÁI LOCAL CSDL GIẢ LẬP

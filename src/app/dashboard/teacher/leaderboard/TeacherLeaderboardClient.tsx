@@ -6,9 +6,10 @@ import {
   Download, Users, BookOpen, Clock, CheckCircle2, 
   TrendingUp, Sparkles, Eye, X, ChevronRight,
   GraduationCap, Flame, ArrowUpRight, BarChart3, AlertCircle,
-  Calendar, Clock3, Star, Zap, Check, ChevronDown
+  Calendar, Clock3, Star, Zap, Check, ChevronDown, RefreshCw
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { useAutoRefreshOnExamResults } from '@/hooks/useAutoRefreshOnExamResults';
 
 export interface ClassItem {
   id: string;
@@ -180,6 +181,8 @@ export default function TeacherLeaderboardClient({
   exams,
   examResults,
 }: TeacherLeaderboardClientProps) {
+  const { isRefreshing, refreshNow } = useAutoRefreshOnExamResults();
+
   // 1. Bộ lọc Môn học (mặc định là môn phụ trách, hoặc 'all')
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(mySubjectId || 'all');
 
@@ -584,6 +587,15 @@ export default function TeacherLeaderboardClient({
         </div>
 
         <div className="flex items-center gap-3 relative z-10 shrink-0">
+          <button
+            onClick={() => refreshNow(true)}
+            disabled={isRefreshing}
+            title="Cập nhật dữ liệu bài nộp mới nhất"
+            className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs flex items-center gap-2 backdrop-blur-md transition-all cursor-pointer active:scale-95 border border-white/25 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 text-[#00DFFF] ${isRefreshing ? 'animate-spin' : ''}`} />
+            {isRefreshing ? 'Đang cập nhật...' : 'Làm mới'}
+          </button>
           <button
             onClick={handleExportExcel}
             className="px-4 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-[#0B1B55] font-extrabold text-xs flex items-center gap-2 shadow-sm transition-all cursor-pointer active:scale-95 border border-white/60"

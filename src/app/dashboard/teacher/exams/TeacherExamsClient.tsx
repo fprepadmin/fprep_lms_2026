@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import ExamEditorModal, { QuestionData } from '@/components/exam/ExamEditorModal';
 import AssignExamModal, { AssignmentPayload, ClassItem } from '@/components/exam/AssignExamModal';
+import { useAutoRefreshOnExamResults } from '@/hooks/useAutoRefreshOnExamResults';
 import StudentSubmissionDetailModal, { SubmissionData } from '@/components/exam/StudentSubmissionDetailModal';
 import StudentAttemptsModal, { StudentAttemptItem } from '@/components/exam/StudentAttemptsModal';
 import MathRenderer, { cleanMathContent } from '@/components/MathRenderer';
@@ -127,6 +128,12 @@ export default function TeacherExamsClient({
   const [localQuestions, setLocalQuestions] = useState<Question[]>(initialQuestions);
   const [localExamResults, setLocalExamResults] = useState<ExamResult[]>(initialExamResults);
   const [localExamAssignments, setLocalExamAssignments] = useState<ExamAssignment[]>(initialExamAssignments);
+
+  useAutoRefreshOnExamResults();
+
+  useEffect(() => {
+    setLocalExamResults(initialExamResults);
+  }, [initialExamResults]);
 
   // Đồng bộ và bảo tồn vĩnh viễn phân công đề thi qua LocalStorage cache
   useEffect(() => {

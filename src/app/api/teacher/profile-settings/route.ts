@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabaseAdmin, getSupabaseServerClient, JWT_SECRET } from '@/lib/supabase';
+import { getTeacherDisplayName } from '@/lib/schoolUtils';
 import jwt from 'jsonwebtoken';
 
 export const dynamic = 'force-dynamic';
@@ -48,28 +49,43 @@ async function getAuthenticatedTeacher(request?: Request) {
   return { userId, actualUserId, email, db };
 }
 
-async function readLatestTeacherSettings(db: any, actualUserId: string, userId: string) {
+async function readLatestTeacherSettings(db: any, actualUserId: string, userId: string, email: string) {
   let avatar_url: string | null = null;
+  let fullName = '';
 
   try {
+    const orFilters = [`target_id.eq.${actualUserId}`, `target_id.eq.${userId}`];
+    if (email) {
+      orFilters.push(`new_values->>email.eq.${email}`);
+    }
+
     const { data: logs } = await db
       .from('audit_logs')
-      .select('new_values, created_at')
+      .select('action, target_id, new_values, old_values, created_at')
       .eq('target_table', 'profiles')
-      .eq('action', TEACHER_PROFILE_SETTINGS_ACTION)
-      .or(`target_id.eq.${actualUserId},target_id.eq.${userId}`)
+      .or(orFilters.join(','))
       .order('created_at', { ascending: false })
-      .limit(1);
+      .limit(20);
 
-    const latest = logs?.[0]?.new_values;
-    if (latest && typeof latest === 'object' && typeof latest.avatar_url === 'string' && latest.avatar_url.trim()) {
-      avatar_url = latest.avatar_url.trim();
+    const avatarLog = (logs || []).find(
+      (l: any) =>
+        l.action === TEACHER_PROFILE_SETTINGS_ACTION &&
+        l.new_values &&
+        typeof l.new_values === 'object' &&
+        typeof l.new_values.avatar_url === 'string' &&
+        l.new_values.avatar_url.trim()
+    );
+    if (avatarLog) {
+      avatar_url = avatarLog.new_values.avatar_url.trim();
     }
+
+    const resolved = getTeacherDisplayName({ id: actualUserId, email }, logs || []);
+    fullName = resolved.fullName;
   } catch (err) {
     console.warn('[TeacherProfileSettings] Error reading audit_logs:', err);
   }
 
-  return { avatar_url };
+  return { avatar_url, fullName };
 }
 
 export async function GET(request: Request) {
@@ -79,7 +95,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 });
     }
 
-    const settings = await readLatestTeacherSettings(auth.db, auth.actualUserId, auth.userId);
+    const settings = await readLatestTeacherSettings(auth.db, auth.actualUserId, auth.userId, auth.email);
     return NextResponse.json({ success: true, settings });
   } catch (error: any) {
     console.error('[TeacherProfileSettings GET Error]:', error);

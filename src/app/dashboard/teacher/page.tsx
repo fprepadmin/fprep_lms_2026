@@ -40,12 +40,14 @@ export default async function TeacherDashboardPage() {
   const supabase = await getSupabaseServerClient();
 
   // 1. TỐI ƯU TRUY VẤN SONG SONG BẰNG PROMISE.ALL
+  const normalizedTeacherEmail = teacherEmail.trim().toLowerCase();
   const [
     profileRes,
     assignmentsRes,
     supportRequestsRes,
     announcementsRes,
     teacherAvatarLogRes,
+    teacherNameLogsRes,
     studentSettingsLogsData,
     allStudentsData,
     allSubjectsRes
@@ -62,6 +64,13 @@ export default async function TeacherDashboardPage() {
       .eq('target_id', teacherId)
       .order('created_at', { ascending: false })
       .limit(1),
+    supabase
+      .from('audit_logs')
+      .select('target_id, new_values, old_values, created_at')
+      .eq('target_table', 'profiles')
+      .or(`target_id.eq.${teacherId}${normalizedTeacherEmail ? `,new_values->>email.eq.${normalizedTeacherEmail}` : ''}`)
+      .order('created_at', { ascending: false })
+      .limit(20),
     fetchAllRows(
       (from, to) =>
         supabase
@@ -95,8 +104,11 @@ export default async function TeacherDashboardPage() {
       : userRole === 'admin'
       ? 'Quản trị viên'
       : 'Giáo viên';
-  const teacherNames = getTeacherDisplayName({ id: teacherId, email: teacherEmail });
-  const teacherFullName = teacherNames.fullName || (teacherEmail ? teacherEmail.split('@')[0].toUpperCase() : 'Thầy/Cô');
+  const teacherNames = getTeacherDisplayName(
+    { id: teacherId, email: teacherEmail },
+    teacherNameLogsRes.data || []
+  );
+  const teacherFullName = teacherNames.fullName || (teacherEmail ? teacherEmail.split('@')[0].toUpperCase() : 'Giáo viên');
   const initialAvatarUrl: string | null =
     typeof teacherAvatarLogRes.data?.[0]?.new_values?.avatar_url === 'string' &&
     teacherAvatarLogRes.data[0].new_values.avatar_url.trim()

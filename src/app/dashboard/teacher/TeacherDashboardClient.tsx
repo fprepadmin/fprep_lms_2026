@@ -13,6 +13,7 @@ import {
 import ExamEditorModal, { QuestionData } from '@/components/exam/ExamEditorModal';
 import MathRenderer from '@/components/MathRenderer';
 import TheoryEditor from '@/components/theory/TheoryEditor';
+import { useAutoRefreshOnExamResults } from '@/hooks/useAutoRefreshOnExamResults';
 
 interface Assignment {
   id: string;
@@ -120,6 +121,7 @@ export default function TeacherDashboardClient({
 }: TeacherDashboardClientProps) {
   const supabase = createSupabaseClient(token);
   const activeTab = viewMode;
+  useAutoRefreshOnExamResults();
 
   // ----------------------------------------------------
   // TRẠNG THÁI LOCAL CSDL GIẢ LẬP & LỌC

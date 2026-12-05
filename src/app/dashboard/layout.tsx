@@ -95,10 +95,19 @@ export default function DashboardLayout({
           streakDays: 0
         });
       } else if (user.role === 'teacher' || user.role === 'head_of_department') {
-        let fullName = user.email.split('@')[0];
-        fullName = fullName.charAt(0).toUpperCase() + fullName.slice(1);
-        if (user.role === 'head_of_department') fullName = 'Trưởng Bộ Môn';
-        if (user.role === 'teacher') fullName = 'Giáo viên';
+        let fullName = user.role === 'head_of_department' ? 'Trưởng Bộ Môn' : 'Giáo viên';
+
+        try {
+          const res = await fetch('/api/teacher/profile-settings');
+          if (res.ok) {
+            const profileData = await res.json();
+            if (profileData?.success && profileData?.settings?.fullName) {
+              fullName = profileData.settings.fullName;
+            }
+          }
+        } catch (e) {
+          console.error('Error fetching teacher profile settings:', e);
+        }
 
         let subjectName = 'Chưa phân công';
         try {
