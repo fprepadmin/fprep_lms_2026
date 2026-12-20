@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { supabaseAdmin, getSupabaseServerClient, verifySessionToken } from '@/lib/supabase';
 import StudentDashboardClient from '../StudentDashboardClient';
 import { filterSubjectsForStudentClass } from '@/lib/schoolUtils';
+import { sortSubjectsForStudent } from '@/lib/electiveUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,15 +41,30 @@ export default async function StudentSubjectsPage() {
     subjectsRes,
     chaptersRes,
     progressRes,
-    examsRes
+    examsRes,
+    profileSettingsRes
   ] = await Promise.all([
     supabase.from('subjects').select('*').order('name'),
     supabase.from('chapters').select('*, lessons(*)').order('order_index', { ascending: true }),
     supabase.from('study_progress').select('*').eq('student_id', studentId),
-    supabase.from('exams').select('*')
+    supabase.from('exams').select('*'),
+    supabase
+      .from('audit_logs')
+      .select('new_values, created_at')
+      .eq('target_table', 'student_details')
+      .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
+      .eq('target_id', studentId)
+      .order('created_at', { ascending: false })
+      .limit(1)
   ]);
 
-  const subjects = filterSubjectsForStudentClass(subjectsRes.data || [], className, groupType);
+  const savedSettings = profileSettingsRes.data?.[0]?.new_values || {};
+  const rawElectiveIds: string[] = Array.isArray(savedSettings.elective_subject_ids)
+    ? savedSettings.elective_subject_ids
+    : (Array.isArray(studentDetail?.graduation_subjects) ? studentDetail.graduation_subjects : []);
+
+  const filteredSubjects = filterSubjectsForStudentClass(subjectsRes.data || [], className, groupType);
+  const subjects = sortSubjectsForStudent(filteredSubjects, rawElectiveIds, groupType);
   const subjectIds = new Set(subjects.map((s: any) => s.id));
   const chapters = (chaptersRes.data || []).filter((c: any) => subjectIds.has(c.subject_id));
   const progress = progressRes.data || [];

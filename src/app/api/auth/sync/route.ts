@@ -1,9 +1,57 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
+import { supabaseAdmin, verifySessionToken, JWT_SECRET } from '@/lib/supabase';
 import jwt from 'jsonwebtoken';
 import { cookies } from 'next/headers';
+
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+const ROLE_PRIORITY: Record<string, number> = {
+  admin: 4,
+  head_of_department: 3,
+  teacher: 2,
+  student: 1,
+};
+
+function isHttpsRequest(request?: Request): boolean {
+  if (!request) return process.env.NODE_ENV === 'production';
+  const proto = request.headers.get('x-forwarded-proto');
+  if (proto) return proto.split(',')[0].trim() === 'https';
+  return request.url.startsWith('https://');
+}
+
+function signSessionToken(payload: { sub: string; email: string; role: string }) {
+  return jwt.sign(
+    {
+      aud: 'authenticated',
+      exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7,
+      sub: payload.sub,
+      email: payload.email,
+      role: payload.role,
+      iss: 'supabase',
+    },
+    JWT_SECRET
+  );
+}
+
+/**
+ * Tra cứu profile không phân biệt hoa/thường theo email,
+ * ưu tiên role cao hơn nếu vô tình có bản ghi trùng lặp.
+ */
+async function findProfileByEmail(cleanEmail: string) {
+  if (!supabaseAdmin) return null;
+  const { data: rows } = await supabaseAdmin
+    .from('profiles')
+    .select('*')
+    .ilike('email', cleanEmail);
+
+  if (!rows || rows.length === 0) return null;
+  if (rows.length === 1) return rows[0];
+
+  return [...rows].sort(
+    (a, b) => (ROLE_PRIORITY[b.role] || 0) - (ROLE_PRIORITY[a.role] || 0)
+  )[0];
+}
 
 export async function POST(request: Request) {
   try {
@@ -17,14 +65,16 @@ export async function POST(request: Request) {
     let decodedToken: any;
     try {
       const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'fprep-fschool';
-      
+
       const jwtDecoded = jwt.decode(idToken, { complete: true }) as any;
       if (!jwtDecoded || !jwtDecoded.header || !jwtDecoded.header.kid) {
         throw new Error('Token không hợp lệ hoặc thiếu kid');
       }
 
       const kid = jwtDecoded.header.kid;
-      const certRes = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
+      const certRes = await fetch(
+        'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+      );
       if (!certRes.ok) {
         throw new Error('Không thể tải chứng chỉ công khai của Google');
       }
@@ -37,18 +87,22 @@ export async function POST(request: Request) {
       const verified = jwt.verify(idToken, cert, {
         algorithms: ['RS256'],
         audience: projectId,
-        issuer: `https://securetoken.google.com/${projectId}`
+        issuer: `https://securetoken.google.com/${projectId}`,
+        clockTolerance: 120,
       }) as any;
 
       decodedToken = {
         uid: verified.sub,
         email: verified.email,
         name: verified.name || verified.email?.split('@')[0],
-        ...verified
+        ...verified,
       };
     } catch (tokenError: any) {
       console.error('[AUTH SYNC] Lỗi giải mã và xác thực Google Token:', tokenError);
-      return NextResponse.json({ error: 'Xác thực Google Token không hợp lệ: ' + tokenError.message }, { status: 401 });
+      return NextResponse.json(
+        { error: 'Xác thực Google Token không hợp lệ: ' + tokenError.message },
+        { status: 401 }
+      );
     }
 
     const { uid, email, name } = decodedToken;
@@ -63,28 +117,28 @@ export async function POST(request: Request) {
 
     const cleanEmail = email.trim().toLowerCase();
     const isDefaultAdmin = cleanEmail === 'fprep.fschool@gmail.com';
-    let profile: any = null;
+    let profile = await findProfileByEmail(cleanEmail);
 
-    // 1. Tra cứu bằng Email trước
-    const { data: dbProfile } = await supabaseAdmin
-      .from('profiles')
-      .select('*')
-      .eq('email', cleanEmail)
-      .maybeSingle();
+    if (profile) {
+      // Chuẩn hóa email về chữ thường nếu DB đang lưu chữ hoa
+      if (profile.email !== cleanEmail) {
+        await supabaseAdmin
+          .from('profiles')
+          .update({ email: cleanEmail })
+          .eq('id', profile.id);
+        profile.email = cleanEmail;
+      }
 
-    if (dbProfile) {
-      profile = dbProfile;
-      
-      // Nếu ID trong Database khác với Firebase UID thật khi đăng nhập lần đầu
+      // Đồng bộ UID nếu profile được Admin tạo trước (UUID tạm) và chưa có ràng buộc khóa ngoại
       if (profile.id !== uid) {
-        console.log(`[AUTH SYNC] Đồng bộ UID: ${cleanEmail} (${profile.id} -> ${uid})`);
-        
+        console.log(`[AUTH SYNC] Kiểm tra đồng bộ UID: ${cleanEmail} (${profile.id} -> ${uid})`);
+
         const { data: studentDetails } = await supabaseAdmin
           .from('student_details')
           .select('*')
           .eq('student_id', profile.id)
           .maybeSingle();
-          
+
         const { data: teacherClasses } = await supabaseAdmin
           .from('teacher_classes')
           .select('*')
@@ -96,10 +150,6 @@ export async function POST(request: Request) {
         if (teacherClasses && teacherClasses.length > 0) {
           await supabaseAdmin.from('teacher_classes').delete().eq('teacher_id', profile.id);
         }
-        
-        await supabaseAdmin.from('study_progress').delete().eq('student_id', profile.id);
-        await supabaseAdmin.from('study_logs').delete().eq('student_id', profile.id);
-        await supabaseAdmin.from('support_requests').delete().eq('student_id', profile.id);
 
         const { error: updateIdErr } = await supabaseAdmin
           .from('profiles')
@@ -107,22 +157,45 @@ export async function POST(request: Request) {
           .eq('id', profile.id);
 
         if (!updateIdErr) {
+          const oldId = profile.id;
           profile.id = uid;
           if (studentDetails) {
             await supabaseAdmin.from('student_details').insert({
               student_id: uid,
               mshs: studentDetails.mshs,
               full_name: studentDetails.full_name,
-              class_id: studentDetails.class_id
+              class_id: studentDetails.class_id,
             });
           }
           if (teacherClasses && teacherClasses.length > 0) {
-            const restoredClasses = teacherClasses.map((tc: any) => ({
-              teacher_id: uid,
-              class_id: tc.class_id,
-              subject_id: tc.subject_id
-            }));
-            await supabaseAdmin.from('teacher_classes').insert(restoredClasses);
+            await supabaseAdmin.from('teacher_classes').insert(
+              teacherClasses.map((tc: any) => ({
+                teacher_id: uid,
+                class_id: tc.class_id,
+                subject_id: tc.subject_id,
+              }))
+            );
+          }
+          console.log(`[AUTH SYNC] Đã đồng bộ UID thành công: ${oldId} -> ${uid}`);
+        } else {
+          // Nếu không đổi được ID do đã có dữ liệu liên kết, khôi phục lại và giữ nguyên profile.id
+          console.warn(`[AUTH SYNC] Giữ nguyên profile.id=${profile.id} do ràng buộc dữ liệu:`, updateIdErr.message);
+          if (studentDetails) {
+            await supabaseAdmin.from('student_details').insert({
+              student_id: profile.id,
+              mshs: studentDetails.mshs,
+              full_name: studentDetails.full_name,
+              class_id: studentDetails.class_id,
+            });
+          }
+          if (teacherClasses && teacherClasses.length > 0) {
+            await supabaseAdmin.from('teacher_classes').insert(
+              teacherClasses.map((tc: any) => ({
+                teacher_id: profile.id,
+                class_id: tc.class_id,
+                subject_id: tc.subject_id,
+              }))
+            );
           }
         }
       }
@@ -132,85 +205,91 @@ export async function POST(request: Request) {
         const { data: updatedProfile } = await supabaseAdmin
           .from('profiles')
           .update({ role: 'admin' })
-          .eq('id', uid)
+          .eq('id', profile.id)
           .select()
           .single();
         if (updatedProfile) {
           profile = updatedProfile;
         }
       }
-
     } else {
-      // 2. Nếu chưa có profile trong Database, tạo mới trên Supabase thật
+      // Tạo mới profile trên Supabase nếu chưa tồn tại
       const { data: newProfile, error: createError } = await supabaseAdmin
         .from('profiles')
         .insert({
           id: uid,
           email: cleanEmail,
-          role: isDefaultAdmin ? 'admin' : 'student'
+          role: isDefaultAdmin ? 'admin' : 'student',
         })
         .select()
         .single();
 
       if (createError) {
         console.error('[AUTH SYNC] Lỗi tạo profile vào Supabase:', createError);
-        return NextResponse.json({ error: 'Không thể tạo hồ sơ người dùng trên CSDL: ' + createError.message }, { status: 500 });
+        return NextResponse.json(
+          { error: 'Không thể tạo hồ sơ người dùng trên CSDL: ' + createError.message },
+          { status: 500 }
+        );
       }
       profile = newProfile;
 
       if (profile.role === 'student') {
         const fullName = name || cleanEmail.split('@')[0];
-        const mshs = cleanEmail.split('@')[0].toUpperCase();
+        const baseMshs = cleanEmail.split('@')[0].toUpperCase();
 
-        await supabaseAdmin
-          .from('student_details')
-          .insert({
-            student_id: uid,
-            mshs,
+        const { error: stdErr } = await supabaseAdmin.from('student_details').insert({
+          student_id: profile.id,
+          mshs: baseMshs,
+          full_name: fullName,
+          class_id: null,
+        });
+
+        // Tránh lỗi trùng mshs làm gián đoạn đăng nhập
+        if (stdErr && stdErr.code === '23505') {
+          await supabaseAdmin.from('student_details').insert({
+            student_id: profile.id,
+            mshs: `${baseMshs}_${String(profile.id).slice(0, 4).toUpperCase()}`,
             full_name: fullName,
-            class_id: null
+            class_id: null,
           });
+        }
       }
     }
 
-    const jwtSecret: string = process.env.SUPABASE_JWT_SECRET || 'fprep-lms-jwt-secret-secure-2026';
-
-    const payload = {
-      aud: 'authenticated',
-      exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7,
-      sub: uid,
+    const effectiveUserId = profile.id;
+    const supabaseToken = signSessionToken({
+      sub: effectiveUserId,
       email: cleanEmail,
       role: profile.role,
-      iss: 'supabase'
-    };
-
-    const supabaseToken = jwt.sign(payload, jwtSecret);
+    });
 
     const cookieStore = await cookies();
     cookieStore.set('supabase-jwt', supabaseToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttpsRequest(request),
       sameSite: 'lax',
       path: '/',
-      maxAge: 60 * 60 * 24 * 7
+      maxAge: 60 * 60 * 24 * 7,
     });
 
     return NextResponse.json({
       success: true,
       user: {
-        id: uid,
+        id: effectiveUserId,
         email: cleanEmail,
-        role: profile.role
-      }
+        role: profile.role,
+      },
     });
-
   } catch (error: any) {
     console.error('[AUTH SYNC] Lỗi đồng bộ xác thực:', error);
-    return NextResponse.json({ error: 'Xác thực không hợp lệ: ' + (error?.message || '') }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Xác thực không hợp lệ: ' + (error?.message || '') },
+      { status: 401 }
+    );
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get('supabase-jwt')?.value;
@@ -218,26 +297,62 @@ export async function GET() {
       return NextResponse.json({ user: null }, { status: 200 });
     }
 
-    const jwtSecret = process.env.SUPABASE_JWT_SECRET || 'fprep-lms-jwt-secret-secure-2026';
-    let decoded: any = null;
-    try {
-      decoded = jwt.verify(token, jwtSecret);
-    } catch {
-      decoded = jwt.decode(token);
-    }
-
+    const decoded = verifySessionToken(token);
     if (!decoded || !decoded.sub) {
       return NextResponse.json({ user: null }, { status: 200 });
     }
 
+    let currentId = decoded.sub;
+    let currentEmail = (decoded.email || '').trim().toLowerCase();
+    let currentRole = decoded.role || 'student';
+
+    // Luôn đối chiếu lại role mới nhất từ CSDL để tránh cookie cũ hiển thị sai vai trò
+    if (supabaseAdmin) {
+      let liveProfile: any = null;
+      const { data: byId } = await supabaseAdmin
+        .from('profiles')
+        .select('id, email, role')
+        .eq('id', currentId)
+        .maybeSingle();
+
+      if (byId) {
+        liveProfile = byId;
+      } else if (currentEmail) {
+        liveProfile = await findProfileByEmail(currentEmail);
+      }
+
+      if (liveProfile) {
+        const needsCookieRefresh =
+          liveProfile.role !== currentRole || liveProfile.id !== currentId;
+        currentId = liveProfile.id;
+        currentEmail = liveProfile.email || currentEmail;
+        currentRole = liveProfile.role;
+
+        if (needsCookieRefresh) {
+          const refreshedToken = signSessionToken({
+            sub: currentId,
+            email: currentEmail,
+            role: currentRole,
+          });
+          cookieStore.set('supabase-jwt', refreshedToken, {
+            httpOnly: true,
+            secure: isHttpsRequest(request),
+            sameSite: 'lax',
+            path: '/',
+            maxAge: 60 * 60 * 24 * 7,
+          });
+        }
+      }
+    }
+
     return NextResponse.json({
       user: {
-        id: decoded.sub,
-        email: decoded.email || '',
-        role: decoded.role || 'student'
-      }
+        id: currentId,
+        email: currentEmail,
+        role: currentRole,
+      },
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json({ user: null }, { status: 200 });
   }
 }

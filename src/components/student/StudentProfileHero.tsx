@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  GraduationCap, Calendar, Camera, Flame, Target, Lock, Check,
-  SlidersHorizontal, Loader2, ClipboardList, BarChart3, Sparkles, User
+  GraduationCap, Calendar, Camera, Target, Lock, Check,
+  SlidersHorizontal, Loader2, ClipboardList, BarChart3, Sparkles, User, Edit3, Award
 } from 'lucide-react';
 import SubjectIcon from '@/components/student/SubjectIcon';
 import DailyQuote from '@/components/student/DailyQuote';
@@ -44,6 +44,9 @@ export interface StudentProfileHeroProps {
   subjectStatsMap: Record<string, StudentSubjectExamStat>;
   initialAvatarUrl: string | null;
   initialElectiveIds: string[];
+  initialTargetScore?: string;
+  initialTargetMajor?: string;
+  initialTargetUniversity?: string;
 }
 
 /**
@@ -101,6 +104,9 @@ export default function StudentProfileHero({
   subjectStatsMap,
   initialAvatarUrl,
   initialElectiveIds,
+  initialTargetScore = '',
+  initialTargetMajor = '',
+  initialTargetUniversity = '',
 }: StudentProfileHeroProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const migratedAliasRef = useRef(false);
@@ -142,6 +148,16 @@ export default function StudentProfileHero({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingElectives, setSavingElectives] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // Mục tiêu tổng điểm thi thử 3 môn & Ngành - Trường Đại học
+  const [targetScore, setTargetScore] = useState<string>(initialTargetScore);
+  const [targetMajor, setTargetMajor] = useState<string>(initialTargetMajor);
+  const [targetUniversity, setTargetUniversity] = useState<string>(initialTargetUniversity);
+  const [isEditingGoal, setIsEditingGoal] = useState(false);
+  const [draftScore, setDraftScore] = useState<string>(initialTargetScore);
+  const [draftMajor, setDraftMajor] = useState<string>(initialTargetMajor);
+  const [draftUniversity, setDraftUniversity] = useState<string>(initialTargetUniversity);
+  const [savingGoal, setSavingGoal] = useState(false);
 
   // Tự động đồng bộ & chuyển đổi ID cũ (như __gdktpl__) sang ID chuẩn của "Giáo dục kinh tế & phát luật"
   useEffect(() => {
@@ -196,27 +212,81 @@ export default function StudentProfileHero({
           }
         }
       }
+      if (!initialTargetScore && typeof cached.target_score === 'string') {
+        setTargetScore(cached.target_score);
+        setDraftScore(cached.target_score);
+      }
+      if (!initialTargetMajor && typeof cached.target_major === 'string') {
+        setTargetMajor(cached.target_major);
+        setDraftMajor(cached.target_major);
+      }
+      if (!initialTargetUniversity && typeof cached.target_university === 'string') {
+        setTargetUniversity(cached.target_university);
+        setDraftUniversity(cached.target_university);
+      }
     } catch {
       // ignore localStorage errors
     }
-  }, [storageKey, initialAvatarUrl, resolvedInitialElectives, electivePool, subjectById, groupType]);
+  }, [storageKey, initialAvatarUrl, resolvedInitialElectives, electivePool, subjectById, groupType, initialTargetScore, initialTargetMajor, initialTargetUniversity]);
 
   const flashMessage = (msg: string) => {
     setStatusMessage(msg);
     setTimeout(() => setStatusMessage(null), 3000);
   };
 
-  const persistLocal = (nextAvatar: string | null, nextElectives: string[]) => {
+  const persistLocal = (
+    nextAvatar: string | null,
+    nextElectives: string[],
+    nextGoal?: { target_score: string; target_major: string; target_university: string }
+  ) => {
     try {
       localStorage.setItem(
         storageKey,
         JSON.stringify({
           avatar_url: nextAvatar,
           elective_subject_ids: nextElectives,
+          target_score: nextGoal ? nextGoal.target_score : targetScore,
+          target_major: nextGoal ? nextGoal.target_major : targetMajor,
+          target_university: nextGoal ? nextGoal.target_university : targetUniversity,
         })
       );
     } catch {
       // ignore quota errors
+    }
+  };
+
+  const handleSaveGoal = async () => {
+    const cleanScore = draftScore.trim();
+    const cleanMajor = draftMajor.trim();
+    const cleanUni = draftUniversity.trim();
+
+    setSavingGoal(true);
+    try {
+      setTargetScore(cleanScore);
+      setTargetMajor(cleanMajor);
+      setTargetUniversity(cleanUni);
+      persistLocal(avatarUrl, selectedElectiveIds, {
+        target_score: cleanScore,
+        target_major: cleanMajor,
+        target_university: cleanUni,
+      });
+
+      await fetch('/api/student/profile-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          target_score: cleanScore,
+          target_major: cleanMajor,
+          target_university: cleanUni,
+        }),
+      });
+
+      setIsEditingGoal(false);
+      flashMessage('Đã lưu mục tiêu Đại học!');
+    } catch (err) {
+      console.error('Lỗi lưu mục tiêu:', err);
+    } finally {
+      setSavingGoal(false);
     }
   };
 
@@ -343,7 +413,12 @@ export default function StudentProfileHero({
 
       <div className="relative z-10 space-y-4">
         {/* ================================================================= */}
-        {/* HÀNG 1: KHUNG ẢNH + THÔNG TIN TRƯỜNG/HỌ TÊN/LỚP/NIÊN KHÓA + CẤP ĐỘ/XP */}
+        {/* HÀNG 0 (TRÊN CÙNG): CÂU ĐỘNG LỰC HIỂN THỊ ĐẦY ĐỦ NGUYÊN CÂU */}
+        {/* ================================================================= */}
+        <DailyQuote compact className="w-full" />
+
+        {/* ================================================================= */}
+        {/* HÀNG 1: KHUNG ẢNH + THÔNG TIN TRƯỜNG/HỌ TÊN/LỚP/NIÊN KHÓA + MỤC TIÊU 3 MÔN & ĐH */}
         {/* ================================================================= */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           {/* Cột trái: Khung ảnh học sinh + Thông tin định danh */}
@@ -449,56 +524,121 @@ export default function StudentProfileHero({
             </div>
           </div>
 
-          {/* Cột phải: Cấp độ + Kinh nghiệm + Câu động lực gọn */}
-          <div className="flex flex-col gap-2 shrink-0 w-full lg:w-[370px] xl:w-[400px] min-w-0">
-            <div className="grid grid-cols-2 items-center gap-2.5 bg-white/95 dark:bg-[#071328]/95 px-3.5 py-2.5 rounded-xl backdrop-blur-md border border-white/30 text-[#14213D] dark:text-white shadow-md">
-              {/* Cấp độ */}
-              <div className="flex items-center gap-2.5 pr-2.5 border-r border-[#E2E8F0] dark:border-[#1B317A] min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#0B1B55] via-[#1746D1] to-[#087CFF] text-white flex items-center justify-center font-black text-sm shadow-xs shrink-0 font-heading">
-                  {level}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wide truncate">
-                    Cấp độ
-                  </div>
-                  <div className="text-xs sm:text-sm font-black text-[#14213D] dark:text-white font-heading leading-tight truncate">
-                    Cấp {level}
-                  </div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <div className="flex-1 max-w-[54px] bg-slate-200 dark:bg-slate-700 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className="bg-[#1746D1] h-full rounded-full"
-                        style={{ width: `${nextLevelProgress}%` }}
-                      />
+          {/* Cột phải: Mục tiêu Tổng điểm thi thử 3 môn & Ngành - Trường Đại học */}
+          <div className="flex flex-col gap-2 shrink-0 w-full lg:w-[370px] xl:w-[410px] min-w-0">
+            <div className="bg-white/95 dark:bg-[#071328]/95 px-4 py-3 rounded-xl backdrop-blur-md border border-white/30 text-[#14213D] dark:text-white shadow-md space-y-2.5">
+              {!isEditingGoal ? (
+                <>
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#1B317A]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#0B1B55] via-[#1746D1] to-[#087CFF] text-white flex items-center justify-center shadow-xs shrink-0">
+                        <Award className="h-4.5 w-4.5 text-[#00DFFF]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wide">
+                          Mục tiêu tổng điểm thi thử 3 môn
+                        </div>
+                        <div className="text-sm sm:text-base font-black text-[#1746D1] dark:text-[#00DFFF] font-heading leading-tight">
+                          {targetScore ? `${targetScore} / 30 điểm` : 'Chưa đặt mục tiêu'}
+                        </div>
+                      </div>
                     </div>
-                    <span className="text-[9px] font-black text-[#1746D1] dark:text-[#00DFFF]">
-                      {nextLevelProgress}%
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftScore(targetScore);
+                        setDraftMajor(targetMajor);
+                        setDraftUniversity(targetUniversity);
+                        setIsEditingGoal(true);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#1746D1]/10 hover:bg-[#1746D1]/20 text-[#1746D1] dark:text-[#00DFFF] text-[11px] font-bold flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      <span>Cập nhật</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-start gap-2">
+                    <GraduationCap className="h-4 w-4 text-[#F26F21] shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wide block">
+                        Ngành &amp; Trường Đại học mơ ước
+                      </span>
+                      <p className="text-xs font-extrabold text-[#14213D] dark:text-white m-0 mt-0.5 break-words">
+                        {targetMajor || targetUniversity
+                          ? [targetMajor, targetUniversity].filter(Boolean).join(' – ')
+                          : 'Bấm "Cập nhật" để nhập Tên ngành - Tên trường ĐH'}
+                      </p>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-[#1746D1] dark:text-[#00DFFF] uppercase">
+                      Cập nhật mục tiêu Đại học
                     </span>
                   </div>
-                </div>
-              </div>
-
-              {/* Kinh nghiệm */}
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-400/35 shrink-0">
-                  <Flame className="h-4.5 w-4.5 fill-[#E9A23B] text-[#E9A23B]" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 uppercase tracking-wide truncate">
-                    Kinh nghiệm
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 block mb-0.5">
+                        Điểm 3 môn (/30)
+                      </label>
+                      <input
+                        type="text"
+                        value={draftScore}
+                        onChange={(e) => setDraftScore(e.target.value)}
+                        placeholder="VD: 27,5"
+                        className="w-full rounded-lg border border-[#CBD5E1] dark:border-[#1B317A] bg-white dark:bg-[#0B1B55] px-2.5 py-1.5 text-xs font-bold text-[#14213D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1746D1]/30"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 block mb-0.5">
+                        Tên ngành
+                      </label>
+                      <input
+                        type="text"
+                        value={draftMajor}
+                        onChange={(e) => setDraftMajor(e.target.value)}
+                        placeholder="VD: Kỹ thuật Phần mềm"
+                        className="w-full rounded-lg border border-[#CBD5E1] dark:border-[#1B317A] bg-white dark:bg-[#0B1B55] px-2.5 py-1.5 text-xs font-semibold text-[#14213D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1746D1]/30"
+                      />
+                    </div>
                   </div>
-                  <div className="text-xs sm:text-sm font-black text-[#14213D] dark:text-white font-heading leading-tight truncate">
-                    {xp.toLocaleString()}{' '}
-                    <span className="text-[10px] text-[#d97706] dark:text-amber-400">XP</span>
+                  <div>
+                    <label className="text-[10px] font-bold text-[#64748B] dark:text-slate-400 block mb-0.5">
+                      Tên trường Đại học
+                    </label>
+                    <input
+                      type="text"
+                      value={draftUniversity}
+                      onChange={(e) => setDraftUniversity(e.target.value)}
+                      placeholder="VD: Đại học FPT / Đại học Bách Khoa"
+                      className="w-full rounded-lg border border-[#CBD5E1] dark:border-[#1B317A] bg-white dark:bg-[#0B1B55] px-2.5 py-1.5 text-xs font-semibold text-[#14213D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1746D1]/30"
+                    />
                   </div>
-                  <span className="text-[10px] font-bold text-[#d97706] dark:text-amber-300 block truncate">
-                    {levelTitle} • {streakDays} ngày
-                  </span>
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingGoal(false)}
+                      className="px-3 py-1 rounded-lg border border-[#CBD5E1] dark:border-[#1B317A] text-[11px] font-bold text-[#64748B] hover:bg-muted cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveGoal}
+                      disabled={savingGoal}
+                      className="px-3 py-1 rounded-lg bg-[#1746D1] hover:bg-[#0B1B55] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="h-3 w-3" />
+                      <span>{savingGoal ? 'Đang lưu...' : 'Lưu mục tiêu'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
-
-            <DailyQuote compact className="w-full" />
           </div>
         </div>
 

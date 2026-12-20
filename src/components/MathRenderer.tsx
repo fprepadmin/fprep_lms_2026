@@ -275,17 +275,19 @@ function MathRendererInner({ content, className = '' }: MathRendererProps) {
             if (!props.src || typeof props.src !== 'string' || props.src.trim() === '') {
               return null;
             }
+            const altText = (props.alt || '').trim();
+            const isGenericAlt = !altText || ['hình minh họa', 'hình vẽ đề bài', 'hình vẽ', 'image', 'ảnh'].includes(altText.toLowerCase());
             return (
-              <figure className="my-3.5 flex flex-col items-center justify-center">
+              <figure className="my-2 flex flex-col items-center justify-center">
                 <img
                   {...props}
-                  className="max-w-full md:max-w-[85%] lg:max-w-[75%] h-auto rounded-xl border border-border/80 bg-white shadow-xs block mx-auto transition-transform hover:scale-[1.01]"
-                  alt={props.alt || 'Hình minh họa'}
+                  className="max-w-full sm:max-w-[420px] md:max-w-[480px] max-h-[175px] sm:max-h-[195px] md:max-h-[210px] w-auto h-auto object-contain rounded-xl border border-border/80 bg-white p-1.5 shadow-xs block mx-auto transition-transform hover:scale-[1.01]"
+                  alt={altText || 'Hình minh họa'}
                   loading="lazy"
                 />
-                {props.alt && props.alt !== 'Hình minh họa' && (
-                  <figcaption className="text-[11px] font-semibold text-muted-foreground mt-1.5 text-center italic">
-                    {props.alt}
+                {!isGenericAlt && (
+                  <figcaption className="text-[10px] font-semibold text-muted-foreground mt-1 text-center italic">
+                    {altText}
                   </figcaption>
                 )}
               </figure>

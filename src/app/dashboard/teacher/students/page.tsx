@@ -137,18 +137,23 @@ export default async function TeacherStudentsPage() {
 
   return (
     <div className="space-y-6 w-full animate-fade-in">
-      {/* HEADER QUẢN LÝ HỌC SINH (CHUẨN FPREP BANNER) */}
-      <div className="flat-card flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative overflow-hidden">
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#e7f1ff] dark:bg-primary/20 px-3 py-0.5 text-xs font-bold text-primary border border-[#b6d4fe] dark:border-primary/30">
-            <Users className="h-3.5 w-3.5" /> Theo dõi & Giám sát Tự học Khối 12
+      {/* HEADER QUẢN LÝ HỌC SINH (FUTURE BLUE 2.0 ĐỒNG BỘ) */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B1B55] via-[#1746D1] to-[#087CFF] p-6 sm:p-8 text-white shadow-xl shadow-blue-500/10 border border-[#00DFFF]/30">
+        <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[#00DFFF]/15 blur-3xl pointer-events-none" />
+        <div className="absolute right-1/4 -bottom-16 h-48 w-48 rounded-full bg-[#087CFF]/20 blur-2xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-md px-3.5 py-1 text-xs font-bold text-[#00DFFF] border border-white/15">
+              <Users className="h-3.5 w-3.5 text-[#00DFFF]" />
+              <span>Theo dõi &amp; Giám sát Tự học Khối 12</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black font-heading text-white uppercase tracking-tight m-0">
+              Theo Dõi Tiến Trình Học Sinh
+            </h1>
+            <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed font-medium m-0">
+              Quản lý danh sách lớp học, phân công giảng dạy và theo dõi chi tiết điểm số, thời lượng học của từng học sinh.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold font-heading text-secondary dark:text-foreground tracking-tight m-0">
-            Theo Dõi Tiến Trình Học Sinh
-          </h1>
-          <p className="text-xs text-[#6c757d] dark:text-muted-foreground font-semibold m-0">
-            Quản lý danh sách lớp học, phân công giảng dạy và theo dõi chi tiết điểm số, thời lượng học của từng học sinh.
-          </p>
         </div>
       </div>
 

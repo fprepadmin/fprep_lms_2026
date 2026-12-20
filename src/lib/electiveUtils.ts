@@ -168,3 +168,37 @@ export function pickElectiveIdsWithDefaults(
 
   return picked.slice(0, 2);
 }
+
+/**
+ * Sắp xếp danh sách môn học theo thứ tự ưu tiên:
+ * 1. Toán học
+ * 2. Ngữ văn
+ * 3. 2 môn tự chọn của học sinh
+ * 4. Các môn còn lại (theo bảng chữ cái tiếng Việt)
+ */
+export function sortSubjectsForStudent<T extends { id: string; name: string; group_type?: string | null }>(
+  subjects: T[],
+  rawElectiveIds: any[] = [],
+  groupType: string = 'T'
+): T[] {
+  if (!subjects || subjects.length === 0) return [];
+
+  const { electivePool, subjectById } = buildElectiveCatalog(subjects);
+  const resolved = resolveElectiveSubjectIds(rawElectiveIds, subjectById);
+  const topElectiveIds = pickElectiveIdsWithDefaults(resolved, electivePool, groupType);
+
+  const getPriority = (sub: T): number => {
+    if (isMathSubjectName(sub.name)) return 0;
+    if (isLiteratureSubjectName(sub.name)) return 1;
+    const electiveIdx = topElectiveIds.indexOf(String(sub.id));
+    if (electiveIdx !== -1) return 2 + electiveIdx;
+    return 100;
+  };
+
+  return [...subjects].sort((a, b) => {
+    const pA = getPriority(a);
+    const pB = getPriority(b);
+    if (pA !== pB) return pA - pB;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+  });
+}

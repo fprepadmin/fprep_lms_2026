@@ -12,6 +12,7 @@ import {
   List, LayoutGrid
 } from 'lucide-react';
 import ExamEditorModal, { QuestionData } from '@/components/exam/ExamEditorModal';
+import { QuestionType, parseMatchingOptions, parseMatchingAnswer, serializeMatchingOptionsToArray } from '@/lib/examUtils';
 import AssignExamModal, { AssignmentPayload, ClassItem } from '@/components/exam/AssignExamModal';
 import { useAutoRefreshOnExamResults } from '@/hooks/useAutoRefreshOnExamResults';
 import StudentSubmissionDetailModal, { SubmissionData } from '@/components/exam/StudentSubmissionDetailModal';
@@ -51,8 +52,8 @@ interface Question {
   id: string;
   exam_id: string;
   content: string;
-  question_type?: 'mcq' | 'tf' | 'saq';
-  type?: 'mcq' | 'tf' | 'saq';
+  question_type?: QuestionType;
+  type?: QuestionType;
   options: any;
   correct_answer?: any;
   correct_option_index?: number;
@@ -773,12 +774,14 @@ export default function TeacherExamsClient({
           exam_id: savedExamId,
           content: q.content,
           question_type: q.type,
-          options: q.type === 'mcq' ? q.options.map(o => o.text) : q.options,
+          options: q.type === 'matching'
+            ? serializeMatchingOptionsToArray(q.options)
+            : (q.type === 'mcq' && Array.isArray(q.options) ? q.options.map((o: any) => o.text) : q.options),
           correct_option_index: q.type === 'mcq' ? (['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) !== -1 ? ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) : 0) : 0,
           correct_answer: q.correct_answer,
           explanation: q.explanation,
           level: q.level,
-          points: q.points !== undefined && !isNaN(Number(q.points)) ? Number(q.points) : (q.type === 'tf' ? 1.0 : q.type === 'saq' ? 0.5 : 0.25),
+          points: q.points !== undefined && !isNaN(Number(q.points)) ? Number(q.points) : (q.type === 'tf' || q.type === 'matching' ? 1.0 : q.type === 'saq' ? 0.5 : 0.25),
           order_index: idx + 1
         }));
 
@@ -791,7 +794,9 @@ export default function TeacherExamsClient({
           const fallbackQs = questionsData.map((q, idx) => ({
             exam_id: savedExamId,
             content: q.content,
-            options: q.type === 'mcq' ? q.options.map(o => o.text) : q.options.map((o: any) => o.text || o),
+            options: q.type === 'matching'
+              ? serializeMatchingOptionsToArray(q.options)
+              : (Array.isArray(q.options) ? q.options.map((o: any) => o.text ?? o) : q.options),
             correct_option_index: ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) !== -1 ? ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) : 0,
             order_index: idx + 1
           }));
@@ -842,12 +847,14 @@ export default function TeacherExamsClient({
           exam_id: savedExamId,
           content: q.content,
           question_type: q.type,
-          options: q.type === 'mcq' ? q.options.map(o => o.text) : q.options,
+          options: q.type === 'matching'
+            ? serializeMatchingOptionsToArray(q.options)
+            : (q.type === 'mcq' && Array.isArray(q.options) ? q.options.map((o: any) => o.text) : q.options),
           correct_option_index: q.type === 'mcq' ? (['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) !== -1 ? ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) : 0) : 0,
           correct_answer: q.correct_answer,
           explanation: q.explanation,
           level: q.level,
-          points: q.points !== undefined && !isNaN(Number(q.points)) ? Number(q.points) : (q.type === 'tf' ? 1.0 : q.type === 'saq' ? 0.5 : 0.25),
+          points: q.points !== undefined && !isNaN(Number(q.points)) ? Number(q.points) : (q.type === 'tf' || q.type === 'matching' ? 1.0 : q.type === 'saq' ? 0.5 : 0.25),
           order_index: idx + 1
         }));
 
@@ -860,7 +867,9 @@ export default function TeacherExamsClient({
           const fallbackQs = questionsData.map((q, idx) => ({
             exam_id: savedExamId,
             content: q.content,
-            options: q.type === 'mcq' ? q.options.map(o => o.text) : q.options.map((o: any) => o.text || o),
+            options: q.type === 'matching'
+              ? serializeMatchingOptionsToArray(q.options)
+              : (Array.isArray(q.options) ? q.options.map((o: any) => o.text ?? o) : q.options),
             correct_option_index: ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) !== -1 ? ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) : 0,
             order_index: idx + 1
           }));
@@ -2103,7 +2112,7 @@ export default function TeacherExamsClient({
                         </span>
 
                         <span className="bg-[#F1F5F9] dark:bg-[#0D226B] text-[#475569] dark:text-slate-300 border border-[#E2E8F0] dark:border-[#1B317A] text-[10px] font-bold px-2 py-0.5 rounded-md">
-                          {qType === 'tf' ? 'Đúng/Sai (1.0đ)' : qType === 'saq' ? 'Trả lời ngắn (0.5đ)' : '4 Lựa chọn (0.25đ)'}
+                          {qType === 'tf' ? 'Đúng/Sai (1.0đ)' : qType === 'saq' ? 'Trả lời ngắn (0.5đ)' : qType === 'matching' ? 'Ghép cặp V-SAT (1.0đ)' : '4 Lựa chọn (0.25đ)'}
                         </span>
 
                         {parentExam && (
@@ -2217,6 +2226,43 @@ export default function TeacherExamsClient({
                         })}
                       </div>
                     )}
+
+                    {/* Dạng Ghép cặp 2 cột (Matching - V-SAT) */}
+                    {qType === 'matching' && (() => {
+                      const mOpts = parseMatchingOptions(q.options);
+                      const mCa = parseMatchingAnswer(q.correct_answer);
+                      return (
+                        <div className="space-y-2.5 pt-1 text-xs">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="space-y-1 p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#1B317A] bg-[#F8FAFC] dark:bg-[#0D226B]/40">
+                              <span className="text-[10px] font-black uppercase text-sky-600 block">Cột trái</span>
+                              {mOpts.left.map(it => (
+                                <div key={it.id} className="flex gap-1.5">
+                                  <span className="font-black text-sky-600 shrink-0">{it.id}.</span>
+                                  <div className="min-w-0 flex-1"><MathRenderer content={cleanMathContent(it.text)} /></div>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="space-y-1 p-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#1B317A] bg-[#F8FAFC] dark:bg-[#0D226B]/40">
+                              <span className="text-[10px] font-black uppercase text-indigo-600 block">Cột phải</span>
+                              {mOpts.right.map(it => (
+                                <div key={it.id} className="flex gap-1.5">
+                                  <span className="font-black text-indigo-600 shrink-0">{it.id}.</span>
+                                  <div className="min-w-0 flex-1"><MathRenderer content={cleanMathContent(it.text)} /></div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {mOpts.left.map(it => (
+                              <span key={it.id} className="px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 font-bold text-sky-700 dark:text-sky-300">
+                                Ý {it.id} → {mCa[it.id] || '—'}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Dạng Trả lời ngắn (SAQ) */}
                     {qType === 'saq' && (

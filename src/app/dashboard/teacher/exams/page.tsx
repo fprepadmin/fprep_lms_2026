@@ -115,23 +115,29 @@ export default async function TeacherExamsPage() {
 
   return (
     <div className="space-y-6 w-full animate-fade-in">
-      {/* HEADER QUẢN LÝ & SOẠN ĐỀ THI */}
-      <div className="flat-card flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative overflow-hidden">
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#e7f1ff] dark:bg-primary/20 px-3 py-0.5 text-xs font-bold text-primary border border-[#b6d4fe] dark:border-primary/30">
-            <ClipboardList className="h-3.5 w-3.5" /> 
-            {allowedSubjects.length > 0
-              ? `Ngân Hàng Đề Thi Môn: ${allowedSubjects.map(s => s.name).join(', ')}`
-              : 'Ngân Hàng Đề Thi & Khảo Thí'}
+      {/* HEADER QUẢN LÝ & SOẠN ĐỀ THI (FUTURE BLUE 2.0 ĐỒNG BỘ) */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B1B55] via-[#1746D1] to-[#087CFF] p-6 sm:p-8 text-white shadow-xl shadow-blue-500/10 border border-[#00DFFF]/30">
+        <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[#00DFFF]/15 blur-3xl pointer-events-none" />
+        <div className="absolute right-1/4 -bottom-16 h-48 w-48 rounded-full bg-[#087CFF]/20 blur-2xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-md px-3.5 py-1 text-xs font-bold text-[#00DFFF] border border-white/15">
+              <ClipboardList className="h-3.5 w-3.5 text-[#00DFFF]" />
+              <span>
+                {allowedSubjects.length > 0
+                  ? `Ngân Hàng Đề Thi Môn: ${allowedSubjects.map(s => s.name).join(', ')}`
+                  : 'Ngân Hàng Đề Thi & Khảo Thí'}
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black font-heading text-white uppercase tracking-tight m-0">
+              Biên Soạn &amp; Quản Lý Đề Thi
+            </h1>
+            <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed font-medium m-0">
+              {allowedSubjects.length > 0
+                ? `Soạn đề kiểm tra định kỳ (15p, 45p, giữa kỳ), đề thi thử THPT Quốc Gia & V-SAT cho môn: ${allowedSubjects.map(s => s.name).join(', ')}.`
+                : 'Soạn đề kiểm tra định kỳ (15p, 45p, giữa kỳ), đề thi thử THPT Quốc Gia & V-SAT, giao bài cho lớp và theo dõi nộp bài chuẩn LMS.'}
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold font-heading text-secondary dark:text-foreground tracking-tight m-0">
-            Biên Soạn & Quản Lý Đề Thi
-          </h1>
-          <p className="text-xs text-[#6c757d] dark:text-muted-foreground font-semibold m-0">
-            {allowedSubjects.length > 0
-              ? `Soạn đề kiểm tra định kỳ (15p, 45p, giữa kỳ), đề thi thử THPT Quốc Gia cho môn: ${allowedSubjects.map(s => s.name).join(', ')}.`
-              : 'Soạn đề kiểm tra định kỳ (15p, 45p, giữa kỳ), đề thi thử THPT Quốc Gia, giao bài cho lớp và theo dõi nộp bài chuẩn LMS.'}
-          </p>
         </div>
       </div>
 

@@ -42,23 +42,22 @@ export default function DailyQuote({ className = '', compact = false }: { classN
   };
 
   return (
-    <div className={`flex items-center justify-between gap-2 bg-white/95 dark:bg-[#081a3b]/95 ${
+    <div className={`flex items-center justify-between gap-2.5 bg-white/95 dark:bg-[#081a3b]/95 ${
       compact
-        ? 'border border-white/40 dark:border-blue-700/50 rounded-xl px-3 py-1.5 text-[11px]'
+        ? 'border border-white/40 dark:border-blue-700/50 rounded-xl px-3.5 py-2 text-xs'
         : 'border-2 border-[#b6d4fe] dark:border-blue-700/50 rounded-2xl px-4 py-2.5 text-xs'
     } font-semibold text-[#084298] dark:text-blue-200 shadow-2xs backdrop-blur-md transition-all min-w-0 ${className}`}>
-      <div className="flex items-center gap-2 min-w-0 flex-1">
-        <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-blue-500/10 dark:bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0d6efd] dark:text-blue-400 border border-blue-400/30 shrink-0">
+      <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+        <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-blue-500/10 dark:bg-blue-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0d6efd] dark:text-blue-400 border border-blue-400/30 shrink-0">
           <Sparkles className="h-3 w-3" /> Động lực
         </span>
-        <div className="w-5 h-5 rounded-lg bg-blue-500/15 text-[#0d6efd] dark:text-blue-400 flex sm:hidden items-center justify-center shrink-0">
+        <div className="w-5 h-5 rounded-lg bg-blue-500/15 text-[#0d6efd] dark:text-blue-400 flex sm:hidden items-center justify-center shrink-0 mt-0.5">
           <Quote className="h-3 w-3" />
         </div>
         <p 
-          className={`italic m-0 transition-opacity duration-300 text-[11px] ${compact ? 'line-clamp-1' : 'sm:text-xs line-clamp-2'} text-[#052c65] dark:text-blue-100 font-medium leading-relaxed ${
+          className={`italic m-0 transition-opacity duration-300 text-xs sm:text-[13px] text-[#052c65] dark:text-blue-100 font-medium leading-relaxed break-words ${
             isFading ? 'opacity-0' : 'opacity-100'
           }`}
-          title={MOTIVATIONAL_QUOTES[index]}
         >
           &ldquo;{MOTIVATIONAL_QUOTES[index]}&rdquo;
         </p>

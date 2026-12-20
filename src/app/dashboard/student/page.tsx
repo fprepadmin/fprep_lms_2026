@@ -20,6 +20,7 @@ import SectionHeading from '@/components/shared/SectionHeading';
 import QuickAccessCard from '@/components/shared/QuickAccessCard';
 import { calculateGamification } from '@/lib/gamification';
 import { getSubjectColorTheme, filterSubjectsForStudentClass } from '@/lib/schoolUtils';
+import { sortSubjectsForStudent } from '@/lib/electiveUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -150,7 +151,7 @@ export default async function StudentDashboardPage() {
   const chapters = chaptersRes.data || [];
   const exams = examsRes.data || [];
   const allSubjects = (allSubjectsRes.data || []).length > 0 ? (allSubjectsRes.data || []) : rawSubjects;
-  const subjects = filterSubjectsForStudentClass(allSubjects, className, groupType);
+  const filteredSubjects = filterSubjectsForStudentClass(allSubjects, className, groupType);
 
   // Ảnh đại diện & 2 môn tự chọn đã lưu của học sinh
   const savedProfileSettings = profileSettingsRes.data?.[0]?.new_values || {};
@@ -161,6 +162,8 @@ export default async function StudentDashboardPage() {
   const initialElectiveIds: string[] = Array.isArray(savedProfileSettings.elective_subject_ids)
     ? savedProfileSettings.elective_subject_ids.filter((id: any) => typeof id === 'string' && id.trim() !== '').slice(0, 2)
     : (Array.isArray(studentDetail?.graduation_subjects) ? studentDetail.graduation_subjects.slice(0, 2) : []);
+
+  const subjects = sortSubjectsForStudent(filteredSubjects, initialElectiveIds, groupType);
 
   // Tính số lần giải đề & điểm trung bình theo từng môn học của học sinh
   const examToSubjectMap = new Map<string, string>();
@@ -290,6 +293,9 @@ export default async function StudentDashboardPage() {
         xp={xp}
         nextLevelProgress={nextLevelProgress}
         streakDays={gamification.streakDays}
+        initialTargetScore={typeof savedProfileSettings.target_score === 'string' ? savedProfileSettings.target_score : ''}
+        initialTargetMajor={typeof savedProfileSettings.target_major === 'string' ? savedProfileSettings.target_major : ''}
+        initialTargetUniversity={typeof savedProfileSettings.target_university === 'string' ? savedProfileSettings.target_university : ''}
         allSubjects={allSubjects}
         subjectStatsMap={subjectStatsMap}
         initialAvatarUrl={initialAvatarUrl}

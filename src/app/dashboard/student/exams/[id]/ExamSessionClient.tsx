@@ -16,11 +16,20 @@ import { createSupabaseClient } from '@/lib/supabase';
 import MathRenderer from '@/components/MathRenderer';
 import { parseAndRepairJson } from '@/lib/jsonRepair';
 import { generateGuidedHint } from '@/lib/guidedHintHelper';
+import {
+  QuestionType,
+  isVsatExam,
+  parseMatchingOptions,
+  parseMatchingAnswer,
+  isMatchingOptionsData,
+  isMatchingAnswerData,
+  cleanOptionText
+} from '@/lib/examUtils';
 
 interface Question {
   id: string;
   content: string;
-  question_type?: 'mcq' | 'tf' | 'saq';
+  question_type?: QuestionType;
   options: any;
   correct_option_index?: number;
   correct_answer?: any;
@@ -47,67 +56,21 @@ interface ExamSessionClientProps {
   initialStudyMode?: 'practice' | 'guided';
 }
 
-/**
- * Làm sạch và giải mã đệ quy các tầng JSON stringified lồng nhau.
- * Xử lý dứt điểm lỗi hiển thị chuỗi JSON thô như:
- * {"id":"a","text":"{\"id\":\"a\",\"text\":\"Đạo hàm của hàm số...\"}"}
- */
-function cleanOptionText(raw: any): string {
-  if (raw === null || raw === undefined) return '';
-  let cur: any = raw;
-
-  // 1. Unwrap các object có thuộc tính text / content / label
-  let objectDepth = 0;
-  while (typeof cur === 'object' && cur !== null && objectDepth < 5) {
-    if (cur.text !== undefined) cur = cur.text;
-    else if (cur.content !== undefined) cur = cur.content;
-    else if (cur.label !== undefined) cur = cur.label;
-    else break;
-    objectDepth++;
-  }
-
-  // 2. Unwrap các chuỗi JSON lồng nhau
-  let stringDepth = 0;
-  while (typeof cur === 'string' && stringDepth < 5) {
-    const trimmed = cur.trim();
-    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (typeof parsed === 'object' && parsed !== null) {
-          if (Array.isArray(parsed)) {
-            cur = parsed.length > 0 ? parsed[0] : '';
-          } else {
-            cur = parsed.text ?? parsed.content ?? parsed.label ?? parsed;
-          }
-          stringDepth++;
-          continue;
-        }
-      } catch (e) {
-        try {
-          const repaired = parseAndRepairJson(trimmed);
-          if (typeof repaired === 'object' && repaired !== null) {
-            cur = (repaired as any).text ?? (repaired as any).content ?? (repaired as any).label ?? repaired;
-            stringDepth++;
-            continue;
-          }
-        } catch (e2) {}
-        break;
-      }
-    }
-    break;
-  }
-
-  // 3. Nếu sau khi parse vẫn là object
-  if (typeof cur === 'object' && cur !== null) {
-    cur = (cur as any).text ?? (cur as any).content ?? (cur as any).label ?? '';
-  }
-
-  return typeof cur === 'string' ? cur : String(cur ?? '');
-}
+// cleanOptionText được import từ @/lib/examUtils
 
 // Helpers nhận diện loại câu hỏi
-const getQuestionType = (q: Question): 'mcq' | 'tf' | 'saq' => {
+const getQuestionType = (q: Question): QuestionType => {
   const declaredType = q.question_type || (q as any).type;
+  if (declaredType === 'matching') return 'matching';
+
+  let rawOpts: any = q.options;
+  if (typeof rawOpts === 'string') {
+    try { rawOpts = parseAndRepairJson(rawOpts); } catch (e) {}
+  }
+  if (isMatchingOptionsData(rawOpts) || isMatchingAnswerData(q.correct_answer)) {
+    return 'matching';
+  }
+
   if (declaredType === 'tf' || declaredType === 'saq') return declaredType;
   if (declaredType === 'mcq') {
     const opts = parseOptions(q.options, 'mcq');
@@ -154,8 +117,8 @@ const getQuestionType = (q: Question): 'mcq' | 'tf' | 'saq' => {
   return 'mcq';
 };
 
-const parseOptions = (rawOptions: any, type?: 'mcq' | 'tf' | 'saq'): { id: string; text: string }[] => {
-  if (!rawOptions) return [];
+const parseOptions = (rawOptions: any, type?: QuestionType): { id: string; text: string }[] => {
+  if (!rawOptions || type === 'matching') return [];
   let list: any[] = [];
   if (Array.isArray(rawOptions)) {
     list = rawOptions;
@@ -251,11 +214,13 @@ interface QuestionCardProps {
   userAns: any;
   isFlagged: boolean;
   fontSizeClass: string;
+  isVsat?: boolean;
   isGuidedMode?: boolean;
   isHintOpen?: boolean;
   subjectName?: string;
   onSelectMcq: (qId: string, optKey: string) => void;
   onSelectTf: (qId: string, subKey: string, val: boolean) => void;
+  onSelectMatching: (qId: string, leftId: string, rightId: string) => void;
   onUpdateSaq: (qId: string, val: string) => void;
   onToggleFlag: (qId: string) => void;
   onClearAnswer: (qId: string) => void;
@@ -268,11 +233,13 @@ const QuestionCard = React.memo(function QuestionCard({
   userAns,
   isFlagged,
   fontSizeClass,
+  isVsat = false,
   isGuidedMode = false,
   isHintOpen = false,
   subjectName,
   onSelectMcq,
   onSelectTf,
+  onSelectMatching,
   onUpdateSaq,
   onToggleFlag,
   onClearAnswer,
@@ -280,6 +247,7 @@ const QuestionCard = React.memo(function QuestionCard({
 }: QuestionCardProps) {
   const qType = useMemo(() => getQuestionType(q), [q]);
   const opts = useMemo(() => parseOptions(q.options, qType), [q.options, qType]);
+  const matchingOpts = useMemo(() => (qType === 'matching' ? parseMatchingOptions(q.options) : { left: [], right: [] }), [q.options, qType]);
   const guidedHint = useMemo(() => {
     if (!isGuidedMode || !isHintOpen) return null;
     return generateGuidedHint({ ...q, question_type: qType }, subjectName);
@@ -288,25 +256,27 @@ const QuestionCard = React.memo(function QuestionCard({
   return (
     <div 
       id={`question-${q.id}`}
-      className="flat-card p-5 sm:p-7 space-y-5 relative scroll-mt-24 transition-colors border border-border shadow-xs hover:border-primary/40 bg-card rounded-2xl touch-manipulation [content-visibility:auto] [contain-intrinsic-size:1px_300px]"
+      className="flat-card relative scroll-mt-24 transition-colors border shadow-xs bg-card rounded-2xl touch-manipulation [content-visibility:auto] [contain-intrinsic-size:1px_300px] overflow-hidden border-sky-200 dark:border-sky-800/60 hover:border-sky-400"
     >
-      {/* Header câu hỏi */}
-      <div className="flex items-center justify-between border-b border-border/70 pb-3.5 flex-wrap gap-2">
+      {/* Header câu hỏi chuẩn hiện đại */}
+      <div className="bg-[#00a8e8] dark:bg-sky-700 text-white px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <span className="font-black text-xs sm:text-sm text-primary bg-primary/10 px-3 py-1 rounded-xl border border-primary/20">
+          <span className="font-black text-sm sm:text-base tracking-tight">
             Câu {q.order_index || qIndex + 1}
           </span>
-          <span className="text-[11px] font-bold text-muted-foreground uppercase bg-muted/50 px-2.5 py-0.5 rounded-lg border border-border">
-            {qType === 'mcq' ? 'Trắc nghiệm 4 ý' : qType === 'tf' ? 'Đúng / Sai' : 'Trả lời ngắn'}
+          <span className="text-[11px] font-bold bg-white/20 px-2.5 py-0.5 rounded-md">
+            {qType === 'tf' ? 'Đúng – Sai' : qType === 'mcq' ? '4 Lựa chọn' : qType === 'matching' ? 'Ghép cặp' : 'Trả lời ngắn'}
           </span>
           {q.level && (
-            <span className="text-[10px] font-extrabold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-md">
+            <span className="text-[10px] font-extrabold bg-black/15 px-2 py-0.5 rounded-md">
               {q.level}
             </span>
           )}
-          <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-md border border-emerald-500/20">
-            {q.points !== undefined && !isNaN(Number(q.points)) ? Number(q.points) : (qType === 'tf' ? 1.0 : qType === 'saq' ? 0.5 : 0.25)} điểm
-          </span>
+          {!isVsat && (
+            <span className="text-[10px] font-extrabold bg-white/20 px-2 py-0.5 rounded-md">
+              {q.points !== undefined && !isNaN(Number(q.points)) ? Number(q.points) : (qType === 'tf' || qType === 'matching' ? 1.0 : qType === 'saq' ? 0.5 : 0.25)} điểm
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -314,167 +284,261 @@ const QuestionCard = React.memo(function QuestionCard({
             <button
               type="button"
               onClick={() => onToggleHint(q.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border touch-manipulation active:scale-95 ${
-                isHintOpen
-                  ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
-                  : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors touch-manipulation ${
+                isHintOpen ? 'bg-amber-400 text-slate-900' : 'bg-white/20 hover:bg-white/30 text-white'
               }`}
-              title="Xem gợi ý phương pháp & công thức (không hiển thị đáp án)"
             >
               <Lightbulb className="h-3.5 w-3.5" />
-              <span>{isHintOpen ? 'Ẩn gợi ý' : 'Gợi ý & Công thức'}</span>
+              <span>{isHintOpen ? 'Ẩn gợi ý' : 'Gợi ý'}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => onToggleFlag(q.id)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border touch-manipulation active:scale-95 ${
-              isFlagged 
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400 shadow-xs' 
-                : 'bg-muted/40 border-border text-muted-foreground hover:bg-muted'
-            }`}
-            title="Đánh dấu câu hỏi cần xem lại (Phím tắt: F)"
-          >
-            <Flag className={`h-3.5 w-3.5 ${isFlagged ? 'fill-amber-500 text-amber-500' : ''}`} />
-            <span className="hidden sm:inline">{isFlagged ? 'Đã gắn cờ' : 'Đánh dấu'}</span>
-          </button>
-
           {userAns !== undefined && (
             <button
               type="button"
               onClick={() => onClearAnswer(q.id)}
-              className="text-[11px] font-bold text-muted-foreground hover:text-rose-500 transition-colors pl-1 touch-manipulation"
+              className="text-[11px] font-bold bg-white/15 hover:bg-rose-500 px-2.5 py-1 rounded-lg transition-colors touch-manipulation"
               title="Xóa câu trả lời này"
             >
               Xóa chọn
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onToggleFlag(q.id)}
+            className={`p-1.5 rounded-lg transition-colors touch-manipulation ${
+              isFlagged ? 'bg-amber-400 text-slate-900 shadow-xs' : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+            title="Đánh dấu câu hỏi cần xem lại (Phím tắt: F)"
+          >
+            <Flag className={`h-4 w-4 ${isFlagged ? 'fill-rose-600 text-rose-600' : ''}`} />
+          </button>
         </div>
       </div>
 
-      {/* Nội dung đề bài */}
-      <div className={`font-medium text-foreground leading-relaxed ${fontSizeClass}`}>
-        <MathRenderer content={q.content} />
-      </div>
-
-      {/* PHẦN I: TRẮC NGHIỆM 4 PHƯƠNG ÁN LỰA CHỌN */}
-      {qType === 'mcq' && (
-        <div className="grid gap-3 sm:grid-cols-2 pt-2">
-          {opts.map((opt, optIdx) => {
-            const optKey = ['A', 'B', 'C', 'D'][optIdx] || opt.id.toUpperCase();
-            const isSelected = String(userAns || '').toUpperCase() === optKey;
-
-            return (
-              <div
-                key={opt.id || optIdx}
-                onClick={() => onSelectMcq(q.id, optKey)}
-                className={`p-4 rounded-2xl border-2 cursor-pointer transition-colors flex items-start gap-3.5 select-none touch-manipulation active:scale-[0.99] ${
-                  isSelected 
-                    ? 'bg-primary/10 border-primary text-primary font-bold shadow-xs ring-2 ring-primary/20' 
-                    : 'bg-background border-border hover:border-primary/40 hover:bg-muted/20 text-foreground'
-                }`}
-              >
-                <span className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black shrink-0 border transition-colors ${
-                  isSelected 
-                    ? 'bg-primary border-primary text-primary-foreground shadow-xs' 
-                    : 'border-border bg-muted/50 text-foreground'
-                }`}>
-                  {optKey}
-                </span>
-                <div className={`min-w-0 pt-1 break-words font-medium ${fontSizeClass}`}>
-                  <MathRenderer content={opt.text} />
-                </div>
-              </div>
-            );
-          })}
+      <div className="p-4 sm:p-6 space-y-5">
+        {/* Nội dung đề bài */}
+        <div className={`font-medium text-foreground leading-relaxed ${fontSizeClass}`}>
+          <MathRenderer content={q.content} />
         </div>
-      )}
 
-      {/* PHẦN II: TRẮC NGHIỆM ĐÚNG / SAI */}
-      {qType === 'tf' && (
-        <div className="space-y-3 pt-2">
-          <div className="text-xs font-bold text-muted-foreground bg-muted/30 px-3 py-1.5 rounded-lg border border-border inline-block">
-            Xét tính đúng hoặc sai của các mệnh đề a), b), c), d) dưới đây:
-          </div>
+        {/* TRẮC NGHIỆM 4 PHƯƠNG ÁN LỰA CHỌN */}
+        {qType === 'mcq' && (
+          <div className="rounded-xl border border-border overflow-hidden divide-y divide-border/70">
+            {opts.map((opt, optIdx) => {
+              const optKey = ['A', 'B', 'C', 'D'][optIdx] || opt.id.toUpperCase();
+              const isSelected = String(userAns || '').toUpperCase() === optKey;
 
-          {opts.map((opt, optIdx) => {
-            const subKey = ['a', 'b', 'c', 'd'][optIdx] || opt.id.toLowerCase();
-            const currentChoice = userAns ? userAns[subKey] : undefined;
-
-            return (
-              <div 
-                key={opt.id || optIdx}
-                className="p-4 rounded-2xl border border-border/80 bg-background/60 hover:bg-background transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
-              >
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <span className="w-7 h-7 rounded-xl bg-primary/10 text-primary font-black text-xs flex items-center justify-center shrink-0 uppercase border border-primary/20">
-                    {subKey})
+              return (
+                <label
+                  key={opt.id || optIdx}
+                  onClick={() => onSelectMcq(q.id, optKey)}
+                  className={`flex items-center gap-4 px-4 py-3.5 cursor-pointer transition-colors select-none touch-manipulation ${
+                    isSelected
+                      ? 'bg-sky-500/10 text-sky-800 dark:text-sky-200 font-bold'
+                      : optIdx % 2 === 0
+                        ? 'bg-background hover:bg-muted/40'
+                        : 'bg-muted/25 hover:bg-muted/50'
+                  }`}
+                >
+                  <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                    isSelected ? 'border-sky-600 bg-sky-600' : 'border-muted-foreground/50 bg-background'
+                  }`}>
+                    {isSelected && <span className="w-2 h-2 rounded-full bg-white" />}
                   </span>
-                  <div className={`min-w-0 pt-0.5 break-words font-medium text-foreground ${fontSizeClass}`}>
+                  <span className="font-black text-xs text-sky-700 dark:text-sky-400 shrink-0 w-5">{optKey}.</span>
+                  <div className={`min-w-0 flex-1 break-words font-medium ${fontSizeClass}`}>
                     <MathRenderer content={opt.text} />
                   </div>
-                </div>
+                </label>
+              );
+            })}
+          </div>
+        )}
 
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center bg-muted/40 p-1 rounded-xl border border-border">
-                  <button
-                    type="button"
-                    onClick={() => onSelectTf(q.id, subKey, true)}
-                    className={`px-4 py-2 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 touch-manipulation active:scale-95 ${
-                      currentChoice === true 
-                        ? 'bg-emerald-600 text-white shadow-md ring-2 ring-emerald-400/40' 
-                        : 'text-muted-foreground hover:text-foreground hover:bg-background/80'
-                    }`}
-                  >
-                    <Check className={`h-3.5 w-3.5 ${currentChoice === true ? 'stroke-[3]' : ''}`} />
-                    <span>ĐÚNG</span>
-                  </button>
+        {/* TRẮC NGHIỆM ĐÚNG / SAI */}
+        {qType === 'tf' && (
+          <div className="rounded-xl border border-border overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="bg-muted/50 border-b border-border text-xs font-black text-foreground">
+                  <th className="py-2.5 px-4 text-center w-20">Đúng</th>
+                  <th className="py-2.5 px-4 text-center w-20">Sai</th>
+                  <th className="py-2.5 px-4">Mệnh đề</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                {opts.map((opt, optIdx) => {
+                  const subKey = ['a', 'b', 'c', 'd'][optIdx] || opt.id.toLowerCase();
+                  const currentChoice = userAns ? userAns[subKey] : undefined;
 
-                  <button
-                    type="button"
-                    onClick={() => onSelectTf(q.id, subKey, false)}
-                    className={`px-4 py-2 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 touch-manipulation active:scale-95 ${
-                      currentChoice === false 
-                        ? 'bg-rose-600 text-white shadow-md ring-2 ring-rose-400/40' 
-                        : 'text-muted-foreground hover:text-foreground hover:bg-background/80'
-                    }`}
-                  >
-                    <X className={`h-3.5 w-3.5 ${currentChoice === false ? 'stroke-[3]' : ''}`} />
-                    <span>SAI</span>
-                  </button>
-                </div>
+                  return (
+                    <tr
+                      key={opt.id || optIdx}
+                      className={optIdx % 2 === 0 ? 'bg-background' : 'bg-muted/25'}
+                    >
+                      <td className="py-3 px-4 text-center align-middle">
+                        <button
+                          type="button"
+                          onClick={() => onSelectTf(q.id, subKey, true)}
+                          aria-label={`Mệnh đề ${subKey} Đúng`}
+                          className={`w-6 h-6 rounded-full border-2 inline-flex items-center justify-center transition-all touch-manipulation ${
+                            currentChoice === true
+                              ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs scale-105'
+                              : 'border-muted-foreground/50 bg-background hover:border-emerald-500'
+                          }`}
+                        >
+                          {currentChoice === true && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-center align-middle">
+                        <button
+                          type="button"
+                          onClick={() => onSelectTf(q.id, subKey, false)}
+                          aria-label={`Mệnh đề ${subKey} Sai`}
+                          className={`w-6 h-6 rounded-full border-2 inline-flex items-center justify-center transition-all touch-manipulation ${
+                            currentChoice === false
+                              ? 'border-rose-600 bg-rose-600 text-white shadow-xs scale-105'
+                              : 'border-muted-foreground/50 bg-background hover:border-rose-500'
+                          }`}
+                        >
+                          {currentChoice === false && <X className="h-3.5 w-3.5 stroke-[3]" />}
+                        </button>
+                      </td>
+                      <td className={`py-3 px-4 font-medium text-foreground align-middle ${fontSizeClass}`}>
+                        <MathRenderer content={opt.text} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* PHẦN III (V-SAT): GHÉP CẶP / GHÉP NỐI 2 CỘT */}
+        {qType === 'matching' && (() => {
+          const rowCount = Math.max(matchingOpts.left.length, matchingOpts.right.length);
+          if (rowCount === 0) {
+            return (
+              <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 font-semibold">
+                Câu hỏi ghép cặp này chưa có dữ liệu Cột trái / Cột phải trong CSDL. Giáo viên vui lòng mở trình soạn đề, nhập lại JSON chuẩn V-SAT (hoặc bổ sung cột trái/phải) và bấm Lưu Đề Thi.
               </div>
             );
-          })}
-        </div>
-      )}
+          }
 
-      {/* PHẦN III: TRẢ LỜI NGẮN */}
-      {qType === 'saq' && (
-        <div className="p-5 rounded-2xl bg-muted/20 border border-border space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-black text-foreground uppercase tracking-wider block">
-              Điền câu trả lời ngắn:
-            </label>
-            <span className="text-[11px] text-muted-foreground font-semibold">
-              Chấp nhận số nguyên hoặc số thập phân (VD: 10,1 hoặc -12)
-            </span>
-          </div>
-          
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          const avgLeft = matchingOpts.left.reduce((s, it) => s + (it.text || '').length, 0) / Math.max(1, matchingOpts.left.length);
+          const avgRight = matchingOpts.right.reduce((s, it) => s + (it.text || '').length, 0) / Math.max(1, matchingOpts.right.length);
+          const leftColClass =
+            avgLeft > avgRight * 1.4
+              ? 'md:col-span-8 lg:col-span-9'
+              : avgRight > avgLeft * 1.4
+                ? 'md:col-span-4 lg:col-span-3'
+                : 'md:col-span-6';
+          const rightColClass =
+            avgLeft > avgRight * 1.4
+              ? 'md:col-span-4 lg:col-span-3'
+              : avgRight > avgLeft * 1.4
+                ? 'md:col-span-8 lg:col-span-9'
+                : 'md:col-span-6';
+
+          return (
+            <div className="space-y-4">
+              {/* Bảng ghép cặp 2 cột cân đối tự động theo độ dài nội dung */}
+              <div className="rounded-xl border border-border/80 overflow-hidden divide-y divide-border/50">
+                {Array.from({ length: rowCount }).map((_, rowIdx) => {
+                  const leftItem = matchingOpts.left[rowIdx];
+                  const rightItem = matchingOpts.right[rowIdx];
+                  return (
+                    <div
+                      key={rowIdx}
+                      className={`grid grid-cols-1 md:grid-cols-12 items-center ${rowIdx % 2 === 0 ? 'bg-muted/35' : 'bg-background'}`}
+                    >
+                      <div className={`${leftColClass} px-4 py-3 flex items-start gap-3`}>
+                        {leftItem ? (
+                          <>
+                            <span className="font-black text-xs text-foreground shrink-0 pt-0.5 w-5">
+                              {leftItem.id}.
+                            </span>
+                            <div className={`min-w-0 flex-1 font-medium text-foreground ${fontSizeClass}`}>
+                              <MathRenderer content={leftItem.text} />
+                            </div>
+                          </>
+                        ) : (
+                          <span className="hidden md:block">&nbsp;</span>
+                        )}
+                      </div>
+                      <div className={`${rightColClass} px-4 py-3 flex items-start gap-2.5 border-t border-border/40 md:border-t-0 md:border-l md:border-border/40`}>
+                        {rightItem ? (
+                          <>
+                            <span className="font-black text-xs text-foreground shrink-0 pt-0.5 w-5">
+                              {rightItem.id}.
+                            </span>
+                            <div className={`min-w-0 flex-1 font-medium text-foreground ${fontSizeClass}`}>
+                              <MathRenderer content={rightItem.text} />
+                            </div>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Hàng chọn đáp án ghép nối chuẩn V-SAT ĐH Cần Thơ */}
+              <div className="pt-1 space-y-2.5">
+                <span className="text-xs font-black text-foreground block">Trả lời:</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {matchingOpts.left.map((leftItem) => {
+                    const selectedVal = userAns && typeof userAns === 'object' ? (userAns[leftItem.id] || '') : '';
+                    return (
+                      <div
+                        key={leftItem.id}
+                        className="flex items-center gap-2.5"
+                      >
+                        <span className="text-xs font-bold text-muted-foreground shrink-0">Ý {leftItem.id}:</span>
+                        <select
+                          value={selectedVal}
+                          onChange={(e) => onSelectMatching(q.id, leftItem.id, e.target.value)}
+                          className={`flex-1 min-w-0 rounded-xl border px-3 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500/30 cursor-pointer transition-colors ${
+                            selectedVal
+                              ? 'bg-sky-500/10 border-sky-500/50 text-sky-700 dark:text-sky-300 font-bold'
+                              : 'bg-background border-border text-foreground'
+                          }`}
+                        >
+                          <option value="">Chọn phương án</option>
+                          {matchingOpts.right.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.id}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* TRẢ LỜI NGẮN */}
+        {qType === 'saq' && (
+          <div className="p-4 rounded-xl bg-muted/20 border border-border flex flex-col sm:flex-row sm:items-center gap-3">
+            <span className="text-xs font-black text-foreground shrink-0">Trả lời:</span>
             <input
               type="text"
-              placeholder="Nhập kết quả tính toán (VD: 10,1 hoặc -5)..."
+              placeholder={isVsat
+                ? 'Dùng dấu chấm . hoặc dấu phẩy , để phân cách phần nguyên và phần thập phân (Tối đa 2 chữ số thập phân)'
+                : 'Nhập kết quả (VD: 10,1 hoặc -12)...'}
               value={userAns || ''}
               onChange={(e) => onUpdateSaq(q.id, e.target.value)}
-              className={`flex-1 p-3.5 rounded-xl border border-border bg-background font-mono font-bold text-base text-foreground focus:outline-none focus:ring-2 focus:ring-purple-500 transition-all touch-manipulation ${fontSizeClass}`}
+              className={`flex-1 px-3.5 py-2.5 rounded-xl border border-border bg-background font-mono font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-sky-500 transition-all touch-manipulation ${fontSizeClass}`}
             />
-
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => onUpdateSaq(q.id, (userAns || '') + '-')}
-                className="px-3 py-2 rounded-lg border border-border bg-card hover:bg-muted font-mono font-bold text-xs touch-manipulation active:scale-95"
+                className="px-2.5 py-2 rounded-lg border border-border bg-card hover:bg-muted font-mono font-bold text-xs touch-manipulation active:scale-95"
                 title="Thêm dấu âm (-)"
               >
                 - (Âm)
@@ -482,24 +546,14 @@ const QuestionCard = React.memo(function QuestionCard({
               <button
                 type="button"
                 onClick={() => onUpdateSaq(q.id, (userAns || '') + ',')}
-                className="px-3 py-2 rounded-lg border border-border bg-card hover:bg-muted font-mono font-bold text-xs touch-manipulation active:scale-95"
+                className="px-2.5 py-2 rounded-lg border border-border bg-card hover:bg-muted font-mono font-bold text-xs touch-manipulation active:scale-95"
                 title="Thêm dấu phẩy thập phân (,)"
               >
                 , (Phẩy)
               </button>
-              {userAns && (
-                <button
-                  type="button"
-                  onClick={() => onClearAnswer(q.id)}
-                  className="px-3 py-2 rounded-lg border border-border bg-card hover:bg-muted font-bold text-xs text-rose-500 touch-manipulation"
-                >
-                  Xóa
-                </button>
-              )}
             </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* CHẾ ĐỘ 2: KHUNG GỢI Ý & CÔNG THỨC (KHÔNG HIỂN THỊ ĐÁP ÁN) */}
       {isGuidedMode && isHintOpen && guidedHint && (
@@ -548,6 +602,7 @@ const QuestionCard = React.memo(function QuestionCard({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 });
@@ -567,15 +622,24 @@ export default function ExamSessionClient({
     return [...initialQuestions].sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
   }, [initialQuestions]);
 
-  // Phân loại câu hỏi theo Cấu trúc Đề thi Chuẩn 2026 của Bộ GD&ĐT
-  const part1Questions = useMemo(() => questions.filter(q => getQuestionType(q) === 'mcq'), [questions]);
-  const part2Questions = useMemo(() => questions.filter(q => getQuestionType(q) === 'tf'), [questions]);
-  const part3Questions = useMemo(() => questions.filter(q => getQuestionType(q) === 'saq'), [questions]);
+  // Nhận diện đề thi chuẩn V-SAT (ĐH Cần Thơ)
+  const isVsat = useMemo(
+    () => isVsatExam(exam) || questions.some(q => getQuestionType(q) === 'matching'),
+    [exam, questions]
+  );
+
+  // Phân loại câu hỏi theo Cấu trúc Đề thi Chuẩn 2026 của Bộ GD&ĐT hoặc Chuẩn V-SAT
+  const part1Questions = useMemo(() => questions.filter(q => getQuestionType(q) === (isVsat ? 'tf' : 'mcq')), [questions, isVsat]);
+  const part2Questions = useMemo(() => questions.filter(q => getQuestionType(q) === (isVsat ? 'mcq' : 'tf')), [questions, isVsat]);
+  const part3Questions = useMemo(() => questions.filter(q => getQuestionType(q) === (isVsat ? 'matching' : 'saq')), [questions, isVsat]);
+  const part4Questions = useMemo(() => questions.filter(q => getQuestionType(q) === (isVsat ? 'saq' : 'matching')), [questions, isVsat]);
 
   // Trạng thái bài làm & chế độ xem
   const [studyMode, setStudyMode] = useState<'practice' | 'guided'>(initialStudyMode);
   const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
-  const [viewMode, setViewMode] = useState<'focus' | 'list'>('focus');
+  const [viewMode, setViewMode] = useState<'focus' | 'list'>(() =>
+    isVsatExam(exam) || initialQuestions.some(q => getQuestionType(q) === 'matching') ? 'list' : 'focus'
+  );
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
   const [answers, setAnswers] = useState<Record<string, any>>({});
@@ -660,6 +724,18 @@ export default function ExamSessionClient({
         [subKey]: val
       }
     }));
+  }, []);
+
+  const handleSelectMatching = useCallback((qId: string, leftId: string, rightId: string) => {
+    setAnswers(prev => {
+      const current = { ...(prev[qId] || {}) };
+      if (!rightId) {
+        delete current[leftId];
+      } else {
+        current[leftId] = rightId;
+      }
+      return { ...prev, [qId]: current };
+    });
   }, []);
 
   const handleUpdateSaq = useCallback((qId: string, val: string) => {
@@ -747,6 +823,11 @@ export default function ExamSessionClient({
       return expectedKeys.every(k => ans[k] !== undefined);
     }
     if (qType === 'saq') return String(ans).trim() !== '';
+    if (qType === 'matching') {
+      const mOpts = parseMatchingOptions(q.options);
+      if (mOpts.left.length === 0) return false;
+      return typeof ans === 'object' && mOpts.left.every(item => Boolean(ans[item.id]));
+    }
     return false;
   }, [answers]);
 
@@ -796,12 +877,12 @@ export default function ExamSessionClient({
     let part3Score = 0;
     let totalMaxScore = 0;
 
-    // Chấm điểm chuẩn Bộ GD&ĐT 2026 & Trọng số điểm câu hỏi
+    // Chấm điểm chuẩn Bộ GD&ĐT 2026 & V-SAT
     questions.forEach(q => {
       const qType = getQuestionType(q);
       const qPoints = q.points !== undefined && q.points !== null && !isNaN(Number(q.points)) && Number(q.points) > 0
         ? Number(q.points)
-        : (qType === 'tf' ? 1.0 : qType === 'saq' ? 0.5 : 0.25);
+        : (isVsat ? 6 : (qType === 'tf' || qType === 'matching' ? 1.0 : qType === 'saq' ? 0.5 : 0.25));
 
       totalMaxScore += qPoints;
       const userAns = answers[q.id];
@@ -841,6 +922,27 @@ export default function ExamSessionClient({
 
         earnedPoints += qEarned;
         part2Score += qEarned;
+      } else if (qType === 'matching') {
+        const mOpts = parseMatchingOptions(q.options);
+        const correctTarget = parseMatchingAnswer(q.correct_answer);
+        const totalPairs = mOpts.left.length || Object.keys(correctTarget).length;
+        if (totalPairs > 0) {
+          let matchedPairs = 0;
+          mOpts.left.forEach(item => {
+            if (String(userAns[item.id] || '').toUpperCase().trim() === (correctTarget[item.id] || '')) {
+              matchedPairs++;
+            }
+          });
+          if (matchedPairs === totalPairs) {
+            correctCount++;
+            earnedPoints += qPoints;
+            part3Score += qPoints;
+          } else if (matchedPairs > 0) {
+            const partial = qPoints * (matchedPairs / totalPairs);
+            earnedPoints += partial;
+            part3Score += partial;
+          }
+        }
       } else if (qType === 'saq') {
         const cleanUser = String(userAns).trim().replace(/,/g, '.').toLowerCase();
         const cleanCorrect = String(q.correct_answer || '').trim().replace(/,/g, '.').toLowerCase();
@@ -853,8 +955,9 @@ export default function ExamSessionClient({
     });
 
     const totalCount = questions.length;
+    const maxScoreScale = isVsat ? 150 : 10;
     const score = totalMaxScore > 0 
-      ? Math.round((earnedPoints / totalMaxScore) * 10 * 100) / 100 
+      ? Math.round((earnedPoints / totalMaxScore) * maxScoreScale * 100) / 100 
       : 0;
     const timeSpent = (exam.duration_minutes || 45) * 60 - timeLeftRef.current;
 
@@ -935,6 +1038,12 @@ export default function ExamSessionClient({
         const opts = parseOptions(q.options, 'tf');
         const subKeys = opts.length > 0 ? opts.map(o => o.id.toLowerCase()) : ['a', 'b', 'c', 'd'];
         isCorrect = subKeys.every(k => userAns && userAns[k] === correctTarget[k]);
+      } else if (qType === 'matching') {
+        const mOpts = parseMatchingOptions(q.options);
+        const correctTarget = parseMatchingAnswer(q.correct_answer);
+        isCorrect = mOpts.left.length > 0 && mOpts.left.every(item =>
+          userAns && String(userAns[item.id] || '').toUpperCase().trim() === (correctTarget[item.id] || '')
+        );
       } else if (qType === 'saq') {
         const cleanUser = String(userAns || '').trim().replace(/,/g, '.').toLowerCase();
         const cleanCorrect = String(q.correct_answer || '').trim().replace(/,/g, '.').toLowerCase();
@@ -998,11 +1107,13 @@ export default function ExamSessionClient({
               <span className="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Điểm số</span>
               <div className="flex items-baseline justify-center gap-1 mt-1">
                 <span className={`text-4xl font-black ${
-                  result.score >= 8 ? 'text-emerald-600 dark:text-emerald-400' : result.score >= 5 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500'
+                  isVsat
+                    ? (result.score >= 120 ? 'text-emerald-600 dark:text-emerald-400' : result.score >= 75 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500')
+                    : (result.score >= 8 ? 'text-emerald-600 dark:text-emerald-400' : result.score >= 5 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500')
                 }`}>
                   {result.score}
                 </span>
-                <span className="text-xs text-muted-foreground font-bold">/ 10</span>
+                <span className="text-xs text-muted-foreground font-bold">/ {isVsat ? 150 : 10}</span>
               </div>
             </div>
 
@@ -1097,7 +1208,7 @@ export default function ExamSessionClient({
               const isExplanationOpen = Boolean(expandedExplanations[q.id]);
               const qPoints = q.points !== undefined && q.points !== null && !isNaN(Number(q.points)) && Number(q.points) > 0
                 ? Number(q.points)
-                : (qType === 'tf' ? 1.0 : qType === 'saq' ? 0.5 : 0.25);
+                : (isVsat ? 6 : (qType === 'tf' || qType === 'matching' ? 1.0 : qType === 'saq' ? 0.5 : 0.25));
 
               let earnedForQ = 0;
               if (userAns !== undefined && userAns !== null) {
@@ -1121,6 +1232,19 @@ export default function ExamSessionClient({
                   else if (match === 3) earnedForQ = qPoints * 0.5;
                   else if (match === 2) earnedForQ = qPoints * 0.25;
                   else if (match === 1) earnedForQ = qPoints * 0.1;
+                } else if (qType === 'matching') {
+                  const mOpts = parseMatchingOptions(q.options);
+                  const correctTarget = parseMatchingAnswer(q.correct_answer);
+                  const totalPairs = mOpts.left.length || Object.keys(correctTarget).length;
+                  if (totalPairs > 0) {
+                    let matchedPairs = 0;
+                    mOpts.left.forEach(item => {
+                      if (String(userAns[item.id] || '').toUpperCase().trim() === (correctTarget[item.id] || '')) {
+                        matchedPairs++;
+                      }
+                    });
+                    earnedForQ = qPoints * (matchedPairs / totalPairs);
+                  }
                 } else if (qType === 'saq') {
                   const cleanUser = String(userAns).trim().replace(/,/g, '.').toLowerCase();
                   const cleanCorrect = String(q.correct_answer || '').trim().replace(/,/g, '.').toLowerCase();
@@ -1140,7 +1264,7 @@ export default function ExamSessionClient({
                         Câu {q.order_index || qIndex + 1}
                       </span>
                       <span className="text-[10px] font-bold text-muted-foreground uppercase bg-muted/40 px-2 py-0.5 rounded border border-border">
-                        {qType === 'mcq' ? 'Phần I: 4 Lựa chọn' : qType === 'tf' ? 'Phần II: Đúng/Sai' : 'Phần III: Trả lời ngắn'}
+                        {qType === 'mcq' ? 'Trắc nghiệm 4 lựa chọn' : qType === 'tf' ? 'Đúng / Sai' : qType === 'matching' ? 'Ghép cặp 2 cột' : 'Trả lời ngắn'}
                       </span>
                       <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded border ${
                         earnedForQ === qPoints && qPoints > 0
@@ -1254,6 +1378,85 @@ export default function ExamSessionClient({
                       })}
                     </div>
                   )}
+
+                  {/* Hiển thị Ghép cặp (Matching) */}
+                  {qType === 'matching' && (() => {
+                    const mOpts = parseMatchingOptions(q.options);
+                    const correctTarget = parseMatchingAnswer(q.correct_answer);
+                    const rowCount = Math.max(mOpts.left.length, mOpts.right.length);
+                    const avgLeft = mOpts.left.reduce((s, it) => s + (it.text || '').length, 0) / Math.max(1, mOpts.left.length);
+                    const avgRight = mOpts.right.reduce((s, it) => s + (it.text || '').length, 0) / Math.max(1, mOpts.right.length);
+                    const leftColClass =
+                      avgLeft > avgRight * 1.4
+                        ? 'md:col-span-8 lg:col-span-9'
+                        : avgRight > avgLeft * 1.4
+                          ? 'md:col-span-4 lg:col-span-3'
+                          : 'md:col-span-6';
+                    const rightColClass =
+                      avgLeft > avgRight * 1.4
+                        ? 'md:col-span-4 lg:col-span-3'
+                        : avgRight > avgLeft * 1.4
+                          ? 'md:col-span-8 lg:col-span-9'
+                          : 'md:col-span-6';
+                    return (
+                      <div className="space-y-3 pt-1">
+                        <div className="rounded-xl border border-border overflow-hidden divide-y divide-border/60 text-xs">
+                          {Array.from({ length: rowCount }).map((_, rowIdx) => {
+                            const leftItem = mOpts.left[rowIdx];
+                            const rightItem = mOpts.right[rowIdx];
+                            return (
+                              <div
+                                key={rowIdx}
+                                className={`grid grid-cols-1 md:grid-cols-12 items-center ${rowIdx % 2 === 0 ? 'bg-muted/35' : 'bg-background'}`}
+                              >
+                                <div className={`${leftColClass} px-3.5 py-2.5 flex items-start gap-2.5`}>
+                                  {leftItem ? (
+                                    <>
+                                      <span className="font-black text-foreground shrink-0 w-5">{leftItem.id}.</span>
+                                      <div className="min-w-0 flex-1"><MathRenderer content={leftItem.text} /></div>
+                                    </>
+                                  ) : (
+                                    <span className="hidden md:block">&nbsp;</span>
+                                  )}
+                                </div>
+                                <div className={`${rightColClass} px-3.5 py-2.5 flex items-start gap-2 border-t border-border/40 md:border-t-0 md:border-l md:border-border/40`}>
+                                  {rightItem ? (
+                                    <>
+                                      <span className="font-black text-foreground shrink-0 w-5">{rightItem.id}.</span>
+                                      <div className="min-w-0 flex-1"><MathRenderer content={rightItem.text} /></div>
+                                    </>
+                                  ) : null}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          {mOpts.left.map(item => {
+                            const uVal = userAns && typeof userAns === 'object' ? String(userAns[item.id] || '').toUpperCase().trim() : '';
+                            const cVal = correctTarget[item.id] || '';
+                            const isPairMatch = Boolean(uVal) && uVal === cVal;
+                            return (
+                              <div
+                                key={item.id}
+                                className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                                  isPairMatch ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-rose-500/10 border-rose-500/40'
+                                }`}
+                              >
+                                <span className="font-black text-foreground">Ý {item.id}:</span>
+                                <div className="flex items-center gap-2 font-bold">
+                                  <span>Bạn chọn: <strong className={isPairMatch ? 'text-emerald-600' : 'text-rose-600'}>{uVal || 'Chưa chọn'}</strong></span>
+                                  <span>&bull;</span>
+                                  <span>Đáp án: <strong className="text-emerald-600">{cVal || '—'}</strong></span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Hiển thị SAQ */}
                   {qType === 'saq' && (
@@ -1469,7 +1672,7 @@ export default function ExamSessionClient({
                     Bạn đã từng làm bài thi này ({previousResults.length} lần nộp bài)
                   </p>
                   <p className="text-muted-foreground m-0 mt-0.5">
-                    Lần làm gần nhất: <strong className="text-primary">{previousResults[0].score ?? 0}/10 điểm</strong> ({new Date(previousResults[0].created_at).toLocaleDateString('vi-VN')})
+                    Lần làm gần nhất: <strong className="text-primary">{previousResults[0].score ?? 0}/{isVsat ? 150 : 10} điểm</strong> ({new Date(previousResults[0].created_at).toLocaleDateString('vi-VN')})
                   </p>
                 </div>
               </div>
@@ -1515,11 +1718,13 @@ export default function ExamSessionClient({
                 userAns={answers[activeQuestion.id]}
                 isFlagged={Boolean(flaggedQuestions[activeQuestion.id])}
                 fontSizeClass={fontSizeClass}
+                isVsat={isVsat}
                 isGuidedMode={studyMode === 'guided'}
                 isHintOpen={Boolean(openHints[activeQuestion.id])}
                 subjectName={exam.subjects?.name}
                 onSelectMcq={handleSelectMcq}
                 onSelectTf={handleSelectTf}
+                onSelectMatching={handleSelectMatching}
                 onUpdateSaq={handleUpdateSaq}
                 onToggleFlag={toggleFlag}
                 onClearAnswer={handleClearAnswer}
@@ -1555,110 +1760,130 @@ export default function ExamSessionClient({
             </div>
           )}
 
-          {/* CHẾ ĐỘ 2: LIST MODE (DANH SÁCH CUỘN TOÀN BỘ ĐỀ THEO 3 PHẦN CHUẨN) */}
+          {/* CHẾ ĐỘ 2: LIST MODE (DANH SÁCH CUỘN TOÀN BỘ ĐỀ THEO PHẦN CHUẨN) */}
           {viewMode === 'list' && (
             <div className="space-y-8 animate-fade-in">
-              {/* PHẦN I */}
-              {part1Questions.length > 0 && (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-2xl bg-primary/10 border border-primary/20 space-y-1">
-                    <span className="text-[10px] font-black uppercase text-primary tracking-wider block">PHẦN I</span>
-                    <h2 className="text-sm sm:text-base font-black text-foreground font-heading m-0">
-                      CÂU TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN
-                    </h2>
-                    <p className="text-xs text-muted-foreground m-0">Mỗi câu chỉ chọn một phương án duy nhất.</p>
+              {(isVsat
+                ? [
+                    {
+                      key: 'part1',
+                      label: 'PHẦN I. CÂU HỎI ĐÚNG – SAI',
+                      desc: part1Questions.length > 0
+                        ? `Từ câu hỏi 01 đến ${String(part1Questions.length).padStart(2, '0')}, thí sinh hãy cho biết các phát biểu sau đúng hay sai. Tích vào ô tương ứng.`
+                        : 'Thí sinh hãy cho biết các phát biểu sau đúng hay sai. Tích vào ô tương ứng.',
+                      items: part1Questions,
+                      offset: 0,
+                      bannerClass: 'bg-sky-500/15 border-sky-400/40',
+                      tagClass: 'text-sky-700 dark:text-sky-300'
+                    },
+                    {
+                      key: 'part2',
+                      label: 'PHẦN II. CÂU HỎI TRẮC NGHIỆM 4 LỰA CHỌN',
+                      desc: part2Questions.length > 0
+                        ? `Từ câu hỏi ${part1Questions.length + 1} đến ${part1Questions.length + part2Questions.length}, thí sinh chọn phương án đúng trong 4 phương án A, B, C, D đã cho.`
+                        : 'Thí sinh chọn phương án đúng trong 4 phương án A, B, C, D đã cho.',
+                      items: part2Questions,
+                      offset: part1Questions.length,
+                      bannerClass: 'bg-sky-500/15 border-sky-400/40',
+                      tagClass: 'text-sky-700 dark:text-sky-300'
+                    },
+                    {
+                      key: 'part3',
+                      label: 'PHẦN III. CÂU HỎI GHÉP CẶP',
+                      desc: part3Questions.length > 0
+                        ? `Từ câu hỏi ${part1Questions.length + part2Questions.length + 1} đến ${part1Questions.length + part2Questions.length + part3Questions.length}, thí sinh ghép mỗi nội dung ở cột bên trái với một nội dung ở cột bên phải thành nội dung đúng.`
+                        : 'Thí sinh ghép mỗi nội dung ở cột bên trái với một nội dung ở cột bên phải thành nội dung đúng.',
+                      items: part3Questions,
+                      offset: part1Questions.length + part2Questions.length,
+                      bannerClass: 'bg-sky-500/15 border-sky-400/40',
+                      tagClass: 'text-sky-700 dark:text-sky-300'
+                    },
+                    {
+                      key: 'part4',
+                      label: 'PHẦN IV. CÂU HỎI MỞ TRẢ LỜI NGẮN',
+                      desc: part4Questions.length > 0
+                        ? `Từ câu hỏi ${part1Questions.length + part2Questions.length + part3Questions.length + 1} đến ${part1Questions.length + part2Questions.length + part3Questions.length + part4Questions.length}, thí sinh điền đáp án tương ứng với câu hỏi.`
+                        : 'Thí sinh điền đáp án tương ứng với câu hỏi vào ô trả lời.',
+                      items: part4Questions,
+                      offset: part1Questions.length + part2Questions.length + part3Questions.length,
+                      bannerClass: 'bg-sky-500/15 border-sky-400/40',
+                      tagClass: 'text-sky-700 dark:text-sky-300'
+                    }
+                  ]
+                : [
+                    {
+                      key: 'part1',
+                      label: 'PHẦN I. CÂU TRẮC NGHIỆM NHIỀU PHƯƠNG ÁN LỰA CHỌN',
+                      desc: 'Mỗi câu chỉ chọn một phương án duy nhất.',
+                      items: part1Questions,
+                      offset: 0,
+                      bannerClass: 'bg-primary/10 border-primary/20',
+                      tagClass: 'text-primary'
+                    },
+                    {
+                      key: 'part2',
+                      label: 'PHẦN II. CÂU TRẮC NGHIỆM ĐÚNG / SAI',
+                      desc: 'Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.',
+                      items: part2Questions,
+                      offset: part1Questions.length,
+                      bannerClass: 'bg-emerald-500/10 border-emerald-500/20',
+                      tagClass: 'text-emerald-600 dark:text-emerald-400'
+                    },
+                    {
+                      key: 'part3',
+                      label: 'PHẦN III. CÂU TRẮC NGHIỆM TRẢ LỜI NGẮN',
+                      desc: 'Thí sinh điền kết quả vào ô trống tương ứng.',
+                      items: part3Questions,
+                      offset: part1Questions.length + part2Questions.length,
+                      bannerClass: 'bg-purple-500/10 border-purple-500/20',
+                      tagClass: 'text-purple-600 dark:text-purple-400'
+                    },
+                    {
+                      key: 'part4',
+                      label: 'PHẦN IV. CÂU HỎI GHÉP CẶP',
+                      desc: 'Ghép mỗi nội dung ở cột bên trái với phương án tương ứng ở cột bên phải.',
+                      items: part4Questions,
+                      offset: part1Questions.length + part2Questions.length + part3Questions.length,
+                      bannerClass: 'bg-sky-500/10 border-sky-500/20',
+                      tagClass: 'text-sky-600 dark:text-sky-400'
+                    }
+                  ]
+              ).map(part => {
+                if (part.items.length === 0) return null;
+                return (
+                  <div key={part.key} className="space-y-4">
+                    <div className={`p-4 rounded-2xl border space-y-1 ${part.bannerClass}`}>
+                      <h2 className={`text-sm sm:text-base font-black font-heading m-0 ${part.tagClass}`}>
+                        {part.label}
+                      </h2>
+                      <p className="text-xs text-muted-foreground font-medium m-0">{part.desc}</p>
+                    </div>
+                    <div className="space-y-4">
+                      {part.items.map((q, idx) => (
+                        <QuestionCard
+                          key={q.id}
+                          q={q}
+                          qIndex={part.offset + idx}
+                          userAns={answers[q.id]}
+                          isFlagged={Boolean(flaggedQuestions[q.id])}
+                          fontSizeClass={fontSizeClass}
+                          isVsat={isVsat}
+                          isGuidedMode={studyMode === 'guided'}
+                          isHintOpen={Boolean(openHints[q.id])}
+                          subjectName={exam.subjects?.name}
+                          onSelectMcq={handleSelectMcq}
+                          onSelectTf={handleSelectTf}
+                          onSelectMatching={handleSelectMatching}
+                          onUpdateSaq={handleUpdateSaq}
+                          onToggleFlag={toggleFlag}
+                          onClearAnswer={handleClearAnswer}
+                          onToggleHint={toggleHint}
+                        />
+                      ))}
+                    </div>
                   </div>
-                  <div className="space-y-4">
-                    {part1Questions.map((q, idx) => (
-                      <QuestionCard
-                        key={q.id}
-                        q={q}
-                        qIndex={idx}
-                        userAns={answers[q.id]}
-                        isFlagged={Boolean(flaggedQuestions[q.id])}
-                        fontSizeClass={fontSizeClass}
-                        isGuidedMode={studyMode === 'guided'}
-                        isHintOpen={Boolean(openHints[q.id])}
-                        subjectName={exam.subjects?.name}
-                        onSelectMcq={handleSelectMcq}
-                        onSelectTf={handleSelectTf}
-                        onUpdateSaq={handleUpdateSaq}
-                        onToggleFlag={toggleFlag}
-                        onClearAnswer={handleClearAnswer}
-                        onToggleHint={toggleHint}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* PHẦN II */}
-              {part2Questions.length > 0 && (
-                <div className="space-y-4 pt-4">
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 space-y-1">
-                    <span className="text-[10px] font-black uppercase text-emerald-600 dark:text-emerald-400 tracking-wider block">PHẦN II</span>
-                    <h2 className="text-sm sm:text-base font-black text-foreground font-heading m-0">
-                      CÂU TRẮC NGHIỆM ĐÚNG / SAI
-                    </h2>
-                    <p className="text-xs text-muted-foreground m-0">Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.</p>
-                  </div>
-                  <div className="space-y-4">
-                    {part2Questions.map((q, idx) => (
-                      <QuestionCard
-                        key={q.id}
-                        q={q}
-                        qIndex={part1Questions.length + idx}
-                        userAns={answers[q.id]}
-                        isFlagged={Boolean(flaggedQuestions[q.id])}
-                        fontSizeClass={fontSizeClass}
-                        isGuidedMode={studyMode === 'guided'}
-                        isHintOpen={Boolean(openHints[q.id])}
-                        subjectName={exam.subjects?.name}
-                        onSelectMcq={handleSelectMcq}
-                        onSelectTf={handleSelectTf}
-                        onUpdateSaq={handleUpdateSaq}
-                        onToggleFlag={toggleFlag}
-                        onClearAnswer={handleClearAnswer}
-                        onToggleHint={toggleHint}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* PHẦN III */}
-              {part3Questions.length > 0 && (
-                <div className="space-y-4 pt-4">
-                  <div className="p-4 rounded-2xl bg-purple-500/10 border border-purple-500/20 space-y-1">
-                    <span className="text-[10px] font-black uppercase text-purple-600 dark:text-purple-400 tracking-wider block">PHẦN III</span>
-                    <h2 className="text-sm sm:text-base font-black text-foreground font-heading m-0">
-                      CÂU TRẮC NGHIỆM TRẢ LỜI NGẮN
-                    </h2>
-                    <p className="text-xs text-muted-foreground m-0">Thí sinh điền kết quả vào ô trống tương ứng.</p>
-                  </div>
-                  <div className="space-y-4">
-                    {part3Questions.map((q, idx) => (
-                      <QuestionCard
-                        key={q.id}
-                        q={q}
-                        qIndex={part1Questions.length + part2Questions.length + idx}
-                        userAns={answers[q.id]}
-                        isFlagged={Boolean(flaggedQuestions[q.id])}
-                        fontSizeClass={fontSizeClass}
-                        isGuidedMode={studyMode === 'guided'}
-                        isHintOpen={Boolean(openHints[q.id])}
-                        subjectName={exam.subjects?.name}
-                        onSelectMcq={handleSelectMcq}
-                        onSelectTf={handleSelectTf}
-                        onUpdateSaq={handleUpdateSaq}
-                        onToggleFlag={toggleFlag}
-                        onClearAnswer={handleClearAnswer}
-                        onToggleHint={toggleHint}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
+                );
+              })}
             </div>
           )}
 
@@ -1706,38 +1931,69 @@ export default function ExamSessionClient({
               </button>
             </div>
 
-            {/* Lưới các câu hỏi */}
+            {/* Lưới các câu hỏi phân nhóm theo từng Phần */}
             <div className="flex-1 overflow-y-auto pr-1 space-y-3 min-h-0">
-              <div className="grid grid-cols-5 gap-2 p-1">
-                {questions.map((q, idx) => {
-                  const isDone = isQuestionAnswered(q);
-                  const isFlagged = Boolean(flaggedQuestions[q.id]);
-                  const isCurrent = viewMode === 'focus' && currentQuestionIndex === idx;
-
-                  if (gridFilter === 'done' && !isDone) return null;
-                  if (gridFilter === 'undone' && isDone) return null;
-                  if (gridFilter === 'flagged' && !isFlagged) return null;
-
-                  let btnStyle = 'bg-background border border-border text-foreground hover:border-primary/60 hover:bg-muted/40';
-                  if (isCurrent && isDone) {
-                    btnStyle = 'bg-blue-600 text-white font-black border-2 border-blue-300 dark:border-blue-400 shadow-md scale-105 z-10';
-                  } else if (isCurrent && !isDone) {
-                    btnStyle = 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-black border-2 border-blue-600 shadow-md scale-105 z-10';
-                  } else if (!isCurrent && isDone) {
-                    btnStyle = 'bg-blue-600 text-white font-black border border-blue-600 shadow-xs hover:bg-blue-700';
-                  }
+              <div className="space-y-3.5 p-1">
+                {(isVsat
+                  ? [
+                      { title: 'Phần I: Đúng – Sai', items: part1Questions },
+                      { title: 'Phần II: 4 Lựa chọn', items: part2Questions },
+                      { title: 'Phần III: Ghép cặp', items: part3Questions },
+                      { title: 'Phần IV: Trả lời ngắn', items: part4Questions }
+                    ]
+                  : [
+                      { title: 'Phần I: Trắc nghiệm', items: part1Questions },
+                      { title: 'Phần II: Đúng – Sai', items: part2Questions },
+                      { title: 'Phần III: Trả lời ngắn', items: part3Questions },
+                      { title: 'Phần IV: Ghép cặp', items: part4Questions }
+                    ]
+                ).map(group => {
+                  const visibleItems = group.items.filter(q => {
+                    const isDone = isQuestionAnswered(q);
+                    const isFlagged = Boolean(flaggedQuestions[q.id]);
+                    if (gridFilter === 'done' && !isDone) return false;
+                    if (gridFilter === 'undone' && isDone) return false;
+                    if (gridFilter === 'flagged' && !isFlagged) return false;
+                    return true;
+                  });
+                  if (visibleItems.length === 0) return null;
 
                   return (
-                    <button
-                      key={q.id}
-                      onClick={() => jumpToQuestion(idx)}
-                      className={`h-10 rounded-xl font-bold text-xs relative flex items-center justify-center transition-all ${btnStyle}`}
-                    >
-                      <span>{q.order_index || idx + 1}</span>
-                      {isFlagged && (
-                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-500 rounded-full border-2 border-card shadow-xs" />
-                      )}
-                    </button>
+                    <div key={group.title} className="space-y-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-300 block px-0.5">
+                        {group.title}
+                      </span>
+                      <div className="grid grid-cols-5 gap-2">
+                        {visibleItems.map(q => {
+                          const idx = questions.findIndex(item => item.id === q.id);
+                          const isDone = isQuestionAnswered(q);
+                          const isFlagged = Boolean(flaggedQuestions[q.id]);
+                          const isCurrent = viewMode === 'focus' && currentQuestionIndex === idx;
+
+                          let btnStyle = 'bg-background border border-border text-foreground hover:border-sky-500/60 hover:bg-muted/40';
+                          if (isCurrent && isDone) {
+                            btnStyle = 'bg-sky-600 text-white font-black border-2 border-sky-300 shadow-md scale-105 z-10';
+                          } else if (isCurrent && !isDone) {
+                            btnStyle = 'bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 font-black border-2 border-sky-600 shadow-md scale-105 z-10';
+                          } else if (!isCurrent && isDone) {
+                            btnStyle = 'bg-sky-600 text-white font-black border border-sky-600 shadow-xs hover:bg-sky-700';
+                          }
+
+                          return (
+                            <button
+                              key={q.id}
+                              onClick={() => jumpToQuestion(idx)}
+                              className={`h-9 rounded-xl font-bold text-xs relative flex items-center justify-center transition-all ${btnStyle}`}
+                            >
+                              <span>{q.order_index || idx + 1}</span>
+                              {isFlagged && (
+                                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-500 rounded-full border-2 border-card shadow-xs" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
@@ -1804,36 +2060,60 @@ export default function ExamSessionClient({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto pr-1">
-              <div className="grid grid-cols-6 gap-2">
-                {questions.map((q, idx) => {
-                  const isDone = isQuestionAnswered(q);
-                  const isFlagged = Boolean(flaggedQuestions[q.id]);
-                  const isCurrent = viewMode === 'focus' && currentQuestionIndex === idx;
+            <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+              {(isVsat
+                ? [
+                    { title: 'Phần I: Đúng – Sai', items: part1Questions },
+                    { title: 'Phần II: 4 Lựa chọn', items: part2Questions },
+                    { title: 'Phần III: Ghép cặp', items: part3Questions },
+                    { title: 'Phần IV: Trả lời ngắn', items: part4Questions }
+                  ]
+                : [
+                    { title: 'Phần I: Trắc nghiệm', items: part1Questions },
+                    { title: 'Phần II: Đúng – Sai', items: part2Questions },
+                    { title: 'Phần III: Trả lời ngắn', items: part3Questions },
+                    { title: 'Phần IV: Ghép cặp', items: part4Questions }
+                  ]
+              ).map(group => {
+                if (group.items.length === 0) return null;
+                return (
+                  <div key={group.title} className="space-y-1.5">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-300 block">
+                      {group.title}
+                    </span>
+                    <div className="grid grid-cols-6 gap-2">
+                      {group.items.map(q => {
+                        const idx = questions.findIndex(item => item.id === q.id);
+                        const isDone = isQuestionAnswered(q);
+                        const isFlagged = Boolean(flaggedQuestions[q.id]);
+                        const isCurrent = viewMode === 'focus' && currentQuestionIndex === idx;
 
-                  let btnStyle = 'bg-background border border-border text-foreground';
-                  if (isCurrent && isDone) {
-                    btnStyle = 'bg-blue-600 text-white font-black border-2 border-blue-300 dark:border-blue-400 shadow-md';
-                  } else if (isCurrent && !isDone) {
-                    btnStyle = 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-black border-2 border-blue-600 shadow-md';
-                  } else if (!isCurrent && isDone) {
-                    btnStyle = 'bg-blue-600 text-white font-black border border-blue-600';
-                  }
+                        let btnStyle = 'bg-background border border-border text-foreground';
+                        if (isCurrent && isDone) {
+                          btnStyle = 'bg-sky-600 text-white font-black border-2 border-sky-300 shadow-md';
+                        } else if (isCurrent && !isDone) {
+                          btnStyle = 'bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 font-black border-2 border-sky-600 shadow-md';
+                        } else if (!isCurrent && isDone) {
+                          btnStyle = 'bg-sky-600 text-white font-black border border-sky-600';
+                        }
 
-                  return (
-                    <button
-                      key={q.id}
-                      onClick={() => jumpToQuestion(idx)}
-                      className={`h-10 rounded-xl font-bold text-xs relative flex items-center justify-center transition-colors touch-manipulation ${btnStyle}`}
-                    >
-                      <span>{q.order_index || idx + 1}</span>
-                      {isFlagged && (
-                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-500 rounded-full border-2 border-card shadow-xs" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                        return (
+                          <button
+                            key={q.id}
+                            onClick={() => jumpToQuestion(idx)}
+                            className={`h-10 rounded-xl font-bold text-xs relative flex items-center justify-center transition-colors touch-manipulation ${btnStyle}`}
+                          >
+                            <span>{q.order_index || idx + 1}</span>
+                            {isFlagged && (
+                              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-500 rounded-full border-2 border-card shadow-xs" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <button

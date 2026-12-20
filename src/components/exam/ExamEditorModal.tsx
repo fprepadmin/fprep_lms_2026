@@ -13,6 +13,7 @@ import {
 import MathRenderer, { cleanMathContent, fixDoubleEscapedLatex } from '@/components/MathRenderer';
 import { uploadImageToCloudinary, getImageFromClipboardEvent } from '@/lib/cloudinary';
 import { parseAndRepairJson } from '@/lib/jsonRepair';
+import { QuestionType, parseMatchingOptions, parseMatchingAnswer, isMatchingOptionsData, isMatchingAnswerData } from '@/lib/examUtils';
 
 const AI_PROMPT_FPREP = `Bạn là một chuyên gia giáo dục và kỹ sư dữ liệu khảo thí cấp cao của hệ thống FPREP LMS. 
 Nhiệm vụ: Chuyển đổi chính xác 100% đề thi dưới đây sang định dạng mảng JSON chuẩn khảo thí 2026 của Bộ GD&ĐT.
@@ -73,7 +74,7 @@ CÁC NGUYÊN TẮC BẮT BUỘC TUYỆT ĐỐI KHÔNG ĐƯỢC VI PHẠM (CRITIC
   {
     "type": "mcq",
     "level": "Nhận biết",
-    "points": 0.25,
+    "points": 6,
     "content": "Nội dung câu hỏi nguyên văn không đổi...",
     "options": [
       {"id": "A", "text": "Phương án A nguyên văn..."},
@@ -88,7 +89,7 @@ CÁC NGUYÊN TẮC BẮT BUỘC TUYỆT ĐỐI KHÔNG ĐƯỢC VI PHẠM (CRITIC
   {
     "type": "tf",
     "level": "Thông hiểu",
-    "points": 1.0,
+    "points": 6,
     "content": "Lời dẫn câu hỏi nguyên văn không đổi...",
     "options": [
       {"id": "a", "text": "Mệnh đề a nguyên văn..."},
@@ -103,7 +104,7 @@ CÁC NGUYÊN TẮC BẮT BUỘC TUYỆT ĐỐI KHÔNG ĐƯỢC VI PHẠM (CRITIC
   {
     "type": "saq",
     "level": "Vận dụng",
-    "points": 0.5,
+    "points": 6,
     "content": "Nội dung câu hỏi nguyên văn không đổi...",
     "options": [],
     "correct_answer": "10,1",
@@ -119,12 +120,114 @@ YÊU CẦU ĐẦU RA:
 ĐỀ THI VÀ ĐÁP ÁN:
 [DÁN NỘI DUNG ĐỀ THI VÀ BẢNG ĐÁP ÁN VÀO ĐÂY]`;
 
+const AI_PROMPT_VSAT = `Bạn là một chuyên gia giáo dục và kỹ sư dữ liệu khảo thí cấp cao của hệ thống FPREP LMS.
+Nhiệm vụ: Chuyển đổi chính xác 100% đề thi V-SAT (Đánh giá đầu vào đại học trên máy tính - ĐH Cần Thơ) dưới đây sang định dạng mảng JSON chuẩn V-SAT của FPREP.
+
+CẤU TRÚC ĐỀ THI V-SAT CHUẨN GỒM 4 PHẦN (GIỮ ĐÚNG THỨ TỰ CÂU HỎI TỪ ĐỀ GỐC):
+- PHẦN I. CÂU HỎI ĐÚNG – SAI (type: "tf"):
+  + Mỗi câu có phần dẫn ("content") và 4 mệnh đề ở "options" với id "a", "b", "c", "d" (tương ứng 4 dòng trong bảng Đúng | Sai | Mệnh đề).
+  + "correct_answer": object {"a": true, "b": false, "c": true, "d": false}.
+- PHẦN II. CÂU HỎI TRẮC NGHIỆM 4 LỰA CHỌN (type: "mcq"):
+  + Nếu có đoạn dẫn chung cho nhóm câu (VD: "Câu 10 - 12: Một vật di chuyển..."), hãy chèn ngắn gọn phần ngữ cảnh dẫn chung đó vào đầu trường "content" của từng câu liên quan để học sinh đọc độc lập không bị thiếu dữ kiện.
+  + "options": mảng 4 phần tử id "A", "B", "C", "D".
+  + "correct_answer": "A" (hoặc "B", "C", "D").
+- PHẦN III. CÂU HỎI GHÉP CẶP / GHÉP NỐI 2 CỘT (type: "matching", points: 6):
+  + BẮT BUỘC dùng "type": "matching" (TUYỆT ĐỐI KHÔNG dùng "tf" cho phần ghép cặp).
+  + Cột trái gồm các ý đánh số 1, 2, 3, 4 ("left").
+  + Cột phải gồm các phương án đánh chữ cái A, B, C, D, E, F... ("right" - đề V-SAT thường có 5 hoặc 6 phương án ở cột phải cho 4 ý ở cột trái).
+  + "options": BẮT BUỘC là object gồm 2 mảng { "left": [{"id": "1", "text": "..."}, ...], "right": [{"id": "A", "text": "..."}, ...] }.
+  + TUYỆT ĐỐI KHÔNG lặp lại tiền tố "1. ", "2. " hay "A. ", "B. " trong trường "text".
+  + "correct_answer": object ánh xạ từng ý cột trái sang chữ cái cột phải, ví dụ: {"1": "A", "2": "F", "3": "C", "4": "B"}.
+- PHẦN IV. CÂU HỎI MỞ TRẢ LỜI NGẮN (type: "saq"):
+  + "options": []
+  + "correct_answer": chuỗi đáp án số nguyên hoặc số thập phân (chấp nhận dấu phẩy "," hoặc dấu chấm ".", khuyến nghị chuẩn Việt Nam dùng dấu phẩy "," ví dụ "10,5" hoặc "-12").
+
+NGUYÊN TẮC BẮT BUỘC:
+1. Bảo toàn 100% thứ tự câu hỏi và câu chữ nguyên bản của đề gốc. Không trộn lẫn đáp án hay lời giải vào "content".
+2. Bảng biến thiên / đồ thị / hình vẽ: giữ nguyên link ảnh markdown nếu có, hoặc đặt placeholder [Hình vẽ: Mô tả] / [Bảng biến thiên] đúng vị trí.
+3. Công thức LaTeX:
+   - Vector dùng \\overrightarrow{...} (không dùng \\vec).
+   - Phân số dùng \\dfrac{...}{...} (không dùng \\frac).
+   - Giới hạn dùng \\lim\\limits_{...}, dấu khác dùng \\neq.
+   - Đặt công thức trong $...$ hoặc $$...$$. Trong JSON escape đúng 2 dấu gạch chéo ngược (\\\\dfrac, \\\\sqrt, \\\\overrightarrow).
+4. Lời giải ("explanation"): ngắt dòng rõ ràng bằng \\n\\n, giải thích chi tiết từng ý/từng cặp ghép nối/từng bước tính.
+
+MẪU JSON CHUẨN V-SAT:
+[
+  {
+    "type": "tf",
+    "level": "Thông hiểu",
+    "points": 6,
+    "content": "Cho dãy số $(u_n)$ biết $u_n = 2n + 3, \\forall n \\in \\mathbb{N}^*$.",
+    "options": [
+      {"id": "a", "text": "Dãy số $(u_n)$ bị chặn dưới."},
+      {"id": "b", "text": "Dãy số $(u_n)$ bị chặn trên."},
+      {"id": "c", "text": "Dãy số $(u_n)$ là dãy tăng."},
+      {"id": "d", "text": "Dãy số $(u_n)$ là cấp số cộng."}
+    ],
+    "correct_answer": {"a": true, "b": false, "c": true, "d": true},
+    "explanation": "a) ... -> Đúng.\\n\\nb) ... -> Sai.\\n\\nc) ... -> Đúng.\\n\\nd) ... -> Đúng."
+  },
+  {
+    "type": "mcq",
+    "level": "Nhận biết",
+    "points": 6,
+    "content": "Nội dung câu hỏi trắc nghiệm 4 lựa chọn...",
+    "options": [
+      {"id": "A", "text": "Phương án A"},
+      {"id": "B", "text": "Phương án B"},
+      {"id": "C", "text": "Phương án C"},
+      {"id": "D", "text": "Phương án D"}
+    ],
+    "correct_answer": "A",
+    "explanation": "Giải thích chi tiết..."
+  },
+  {
+    "type": "matching",
+    "level": "Thông hiểu",
+    "points": 6,
+    "content": "Cho hàm số $y = f(x)$ có bảng biến thiên... Ghép mỗi nội dung ở cột bên trái với một nội dung ở cột bên phải thành nội dung đúng.",
+    "options": {
+      "left": [
+        {"id": "1", "text": "Hàm số $f(x)$ đạt cực đại tại điểm $x_{cd} =$"},
+        {"id": "2", "text": "Hàm số $f(x)$ đạt cực tiểu tại điểm $x_{ct} =$"},
+        {"id": "3", "text": "Giá trị cực đại của hàm số $f(x)$ là $y_{cd} =$"},
+        {"id": "4", "text": "Giá trị cực tiểu của hàm số $f(x)$ là $y_{ct} =$"}
+      ],
+      "right": [
+        {"id": "A", "text": "$-1$"},
+        {"id": "B", "text": "$-26$"},
+        {"id": "C", "text": "$6$"},
+        {"id": "D", "text": "$-2$"},
+        {"id": "E", "text": "$-19$"},
+        {"id": "F", "text": "$3$"}
+      ]
+    },
+    "correct_answer": {"1": "A", "2": "F", "3": "C", "4": "B"},
+    "explanation": "Ý 1 ghép A vì ...\\n\\nÝ 2 ghép F vì ...\\n\\nÝ 3 ghép C vì ...\\n\\nÝ 4 ghép B vì ..."
+  },
+  {
+    "type": "saq",
+    "level": "Vận dụng",
+    "points": 6,
+    "content": "Nội dung câu hỏi trả lời ngắn...",
+    "options": [],
+    "correct_answer": "10,5",
+    "explanation": "Bước 1: ...\\n\\nVậy đáp án là: 10,5"
+  }
+]
+
+YÊU CẦU ĐẦU RA: CHỈ TRẢ VỀ DUY NHẤT MẢNG JSON HỢP LỆ (bắt đầu bằng [ và kết thúc bằng ]), không thêm văn bản thừa.
+
+ĐỀ THI VÀ ĐÁP ÁN V-SAT:
+[DÁN NỘI DUNG ĐỀ THI VÀ BẢNG ĐÁP ÁN VÀO ĐÂY]`;
+
 export interface QuestionData {
   id?: string;
-  type: 'mcq' | 'tf' | 'saq';
+  type: QuestionType;
   level: 'Nhận biết' | 'Thông hiểu' | 'Vận dụng' | 'Vận dụng cao';
   content: string;
-  options: { id: string; text: string }[];
+  options: any;
   correct_answer: any;
   explanation: string;
   points?: number;
@@ -140,8 +243,8 @@ interface ExamEditorModalProps {
   subjectName?: string;
 }
 
-export const getDefaultQuestionPoints = (type: 'mcq' | 'tf' | 'saq'): number => {
-  if (type === 'tf') return 1.0;
+export const getDefaultQuestionPoints = (type: QuestionType): number => {
+  if (type === 'tf' || type === 'matching') return 1.0;
   if (type === 'saq') return 0.5;
   return 0.25;
 };
@@ -163,11 +266,51 @@ export default function ExamEditorModal({
   const [questions, setQuestions] = useState<QuestionData[]>(() => {
     if (initialQuestions && initialQuestions.length > 0) {
       return initialQuestions.map((q, idx) => {
-        let qType: 'mcq' | 'tf' | 'saq' = q.question_type || q.type || 'mcq';
-        let parsedOptions = Array.isArray(q.options) ? q.options : [];
-        if (typeof q.options === 'string') {
-          try { parsedOptions = JSON.parse(q.options); } catch (e) {}
+        let qType: QuestionType = q.question_type || q.type || 'mcq';
+        let rawOpts = q.options;
+        if (typeof rawOpts === 'string') {
+          try { rawOpts = parseAndRepairJson(rawOpts); } catch (e) {}
         }
+
+        // Nhận diện dạng matching nếu options có { left, right }, mảng có side, hoặc correct_answer dạng {"1":"A",...}
+        if (
+          qType === 'matching' ||
+          isMatchingOptionsData(rawOpts) ||
+          isMatchingAnswerData(q.correct_answer)
+        ) {
+          qType = 'matching';
+          const mOpts = parseMatchingOptions(rawOpts);
+          const mCa = parseMatchingAnswer(q.correct_answer);
+          const rawPt = q.points !== undefined && q.points !== null && !isNaN(Number(q.points))
+            ? Number(q.points)
+            : (q.point !== undefined ? Number(q.point) : (q.score !== undefined ? Number(q.score) : getDefaultQuestionPoints('matching')));
+          return {
+            id: q.id || `temp-${idx}`,
+            type: 'matching',
+            level: q.level || 'Thông hiểu',
+            content: q.content || '',
+            points: rawPt,
+            options: mOpts.left.length > 0 || mOpts.right.length > 0 ? mOpts : {
+              left: [
+                { id: '1', text: '' },
+                { id: '2', text: '' },
+                { id: '3', text: '' },
+                { id: '4', text: '' }
+              ],
+              right: [
+                { id: 'A', text: '' },
+                { id: 'B', text: '' },
+                { id: 'C', text: '' },
+                { id: 'D', text: '' },
+                { id: 'E', text: '' }
+              ]
+            },
+            correct_answer: mCa,
+            explanation: q.explanation || ''
+          };
+        }
+
+        let parsedOptions = Array.isArray(rawOpts) ? rawOpts : [];
 
         // Tự động suy luận dạng câu hỏi nếu chưa rõ
         const contentLower = (q.content || '').toLowerCase();
@@ -268,6 +411,11 @@ export default function ExamEditorModal({
   const [isSaving, setIsSaving] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
   const [jsonInput, setJsonInput] = useState('');
+  const [promptMode, setPromptMode] = useState<'bgd2026' | 'vsat'>(() =>
+    (exam?.exam_type === 'vsat' || (exam?.title || '').toLowerCase().includes('vsat') || (exam?.title || '').toLowerCase().includes('v-sat'))
+      ? 'vsat'
+      : 'bgd2026'
+  );
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [aiBatchImages, setAiBatchImages] = useState<{ id: string; url: string; name: string }[]>([]);
@@ -281,7 +429,8 @@ export default function ExamEditorModal({
   const [customTypePoints, setCustomTypePoints] = useState({
     mcq: 0.25,
     tf: 1.0,
-    saq: 0.5
+    saq: 0.5,
+    matching: 1.0
   });
   const [customLevelPoints, setCustomLevelPoints] = useState({
     'Nhận biết': 0.25,
@@ -302,6 +451,12 @@ export default function ExamEditorModal({
     setMounted(true);
   }, []);
 
+  useEffect(() => {
+    if (examType === 'vsat' || (examTitle || '').toLowerCase().includes('vsat') || (examTitle || '').toLowerCase().includes('v-sat')) {
+      setPromptMode('vsat');
+    }
+  }, [examType, examTitle]);
+
   if (!isOpen || !mounted) return null;
 
   const currentQ = questions[activeQuestionIdx] || questions[0];
@@ -314,6 +469,7 @@ export default function ExamEditorModal({
   const mcqCount = questions.filter(q => q.type === 'mcq').length;
   const tfCount = questions.filter(q => q.type === 'tf').length;
   const saqCount = questions.filter(q => q.type === 'saq').length;
+  const matchingCount = questions.filter(q => q.type === 'matching').length;
 
   const handleUpdateCurrentQ = (field: keyof QuestionData, value: any) => {
     setQuestions(prev => {
@@ -330,7 +486,7 @@ export default function ExamEditorModal({
       id: `temp-${Date.now()}`,
       type: 'mcq',
       level: 'Nhận biết',
-      points: 0.25,
+      points: examType === 'vsat' ? 6 : 0.25,
       content: '',
       options: [
         { id: 'A', text: '' },
@@ -360,7 +516,7 @@ export default function ExamEditorModal({
   const handleApplyBgdPreset = () => {
     setQuestions(prev => prev.map(q => ({
       ...q,
-      points: q.type === 'tf' ? 1.0 : q.type === 'saq' ? 0.5 : 0.25
+      points: getDefaultQuestionPoints(q.type)
     })));
   };
 
@@ -400,7 +556,7 @@ export default function ExamEditorModal({
   };
 
   // 6. Gán điểm nhanh cho toàn bộ câu thuộc một dạng câu hỏi
-  const handleSetPointsByType = (targetType: 'mcq' | 'tf' | 'saq', pt: number) => {
+  const handleSetPointsByType = (targetType: QuestionType, pt: number) => {
     setQuestions(prev => prev.map(q => q.type === targetType ? { ...q, points: pt } : q));
   };
 
@@ -595,12 +751,13 @@ export default function ExamEditorModal({
   };
 
   const handleCopyPrompt = () => {
-    let promptText = AI_PROMPT_FPREP;
+    const basePrompt = promptMode === 'vsat' ? AI_PROMPT_VSAT : AI_PROMPT_FPREP;
+    let promptText = basePrompt;
     if (aiBatchImages.length > 0) {
       const imageLines = aiBatchImages
         .map((img, i) => `- Ảnh ${i + 1}: ![Hình vẽ đề bài](${img.url})`)
         .join('\n');
-      promptText = `${AI_PROMPT_FPREP}\n\nDANH SÁCH HÌNH ẢNH ĐÃ TẢI LÊN SẴN (HÃY CHÈN ĐÚNG CÚ PHÁP MARKDOWN DƯỚI ĐÂY VÀO VỊ TRÍ TƯƠNG ỨNG TRONG "content", "options" HOẶC "explanation", KHÔNG DÙNG PLACEHOLDER [Hình vẽ] NỮA):\n${imageLines}`;
+      promptText = `${basePrompt}\n\nDANH SÁCH HÌNH ẢNH ĐÃ TẢI LÊN SẴN (HÃY CHÈN ĐÚNG CÚ PHÁP MARKDOWN DƯỚI ĐÂY VÀO VỊ TRÍ TƯƠNG ỨNG TRONG "content", "options" HOẶC "explanation", KHÔNG DÙNG PLACEHOLDER [Hình vẽ] NỮA):\n${imageLines}`;
     }
     navigator.clipboard.writeText(promptText);
     setCopiedPrompt(true);
@@ -715,8 +872,59 @@ export default function ExamEditorModal({
       };
 
       const formattedQuestions: QuestionData[] = parsed.map((item: any, idx: number) => {
-        let qType: 'mcq' | 'tf' | 'saq' = item.type || item.question_type || 'mcq';
+        const rawTypeStr = String(item.type || item.question_type || 'mcq').toLowerCase().trim();
+        let qType: QuestionType =
+          rawTypeStr === 'matching' || rawTypeStr === 'match' || rawTypeStr === 'ghep_cap' || rawTypeStr === 'ghép cặp' || rawTypeStr === 'ghép nối'
+            ? 'matching'
+            : rawTypeStr === 'tf' || rawTypeStr === 'saq'
+              ? rawTypeStr
+              : 'mcq';
+
         let rawContent = String(item.content || '').trim();
+        // Bóc tách bỏ phần đáp án/lời giải thừa bị dính ở cuối content (nếu AI dán nhầm vào)
+        rawContent = rawContent.replace(/(?:\n|^)\s*(?:Đáp án|ĐÁP ÁN|Key|LỜI GIẢI|Lời giải|Hướng dẫn giải)\s*[:.-]\s*[\s\S]*$/i, '').trim();
+
+        // Xử lý riêng cho câu hỏi GHÉP CẶP (matching)
+        const rawOptionsObj = item.options;
+        const isMatchingShape =
+          qType === 'matching' ||
+          isMatchingOptionsData(rawOptionsObj) ||
+          isMatchingAnswerData(item.correct_answer) ||
+          (Array.isArray(item.left) && Array.isArray(item.right));
+
+        if (isMatchingShape) {
+          const sourceMatching = isMatchingOptionsData(rawOptionsObj)
+            ? rawOptionsObj
+            : (rawOptionsObj && typeof rawOptionsObj === 'object' && !Array.isArray(rawOptionsObj))
+              ? rawOptionsObj
+              : { left: item.left || [], right: item.right || [] };
+          const mOpts = parseMatchingOptions(sourceMatching);
+          const cleanLeft = mOpts.left.map(o => ({
+            id: o.id,
+            text: enforceDfracAndMath(o.text.replace(/^\d+[\.\)\:\-]\s*/, '').trim())
+          }));
+          const cleanRight = mOpts.right.map(o => ({
+            id: o.id,
+            text: enforceDfracAndMath(o.text.replace(/^[A-Z][\.\)\:\-]\s*/i, '').trim())
+          }));
+          const mCa = parseMatchingAnswer(item.correct_answer);
+          const defaultPt = (examType === 'vsat' || promptMode === 'vsat') ? 6 : getDefaultQuestionPoints('matching');
+          const parsedPt = item.points !== undefined && item.points !== null && !isNaN(Number(item.points))
+            ? Number(item.points)
+            : (item.point !== undefined ? Number(item.point) : (item.score !== undefined ? Number(item.score) : defaultPt));
+
+          return {
+            id: `imported-${idx}`,
+            type: 'matching',
+            level: item.level || 'Thông hiểu',
+            content: enforceDfracAndMath(rawContent),
+            points: parsedPt,
+            options: { left: cleanLeft, right: cleanRight },
+            correct_answer: mCa,
+            explanation: enforceDfracAndMath(cleanMathContent(item.explanation || ''))
+          };
+        }
+
         let opts = Array.isArray(item.options) ? item.options : [];
         
         // Tự động suy luận dạng câu hỏi
@@ -813,9 +1021,10 @@ export default function ExamEditorModal({
           else ca = String(ca).trim().replace(/^([+-]?\d+)\.(\d+)$/, '$1,$2');
         }
 
+        const defaultPt = (examType === 'vsat' || promptMode === 'vsat') ? 6 : getDefaultQuestionPoints(qType);
         const parsedPt = item.points !== undefined && item.points !== null && !isNaN(Number(item.points))
           ? Number(item.points)
-          : (item.point !== undefined ? Number(item.point) : (item.score !== undefined ? Number(item.score) : getDefaultQuestionPoints(qType)));
+          : (item.point !== undefined ? Number(item.point) : (item.score !== undefined ? Number(item.score) : defaultPt));
 
         return {
           id: `imported-${idx}`,
@@ -914,7 +1123,12 @@ export default function ExamEditorModal({
             </button>
 
             <button
-              onClick={() => setShowAiModal(true)}
+              onClick={() => {
+                if (examType === 'vsat' || (examTitle || '').toLowerCase().includes('vsat') || (examTitle || '').toLowerCase().includes('v-sat')) {
+                  setPromptMode('vsat');
+                }
+                setShowAiModal(true);
+              }}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-xs hover:opacity-90 transition-opacity shadow-xs"
             >
               <Sparkles className="h-3.5 w-3.5" />
@@ -949,7 +1163,11 @@ export default function ExamEditorModal({
             <label className="text-[11px] font-bold text-muted-foreground">Phân loại đề</label>
             <select
               value={examType}
-              onChange={(e) => setExamType(e.target.value)}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                setExamType(nextType);
+                setPromptMode(nextType === 'vsat' ? 'vsat' : 'bgd2026');
+              }}
               className="w-full rounded-xl border border-border bg-background px-3 py-2 font-semibold text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
               <option value="topic">Đề luyện theo chủ đề</option>
@@ -982,7 +1200,7 @@ export default function ExamEditorModal({
             <button
               onClick={() => setShowPointModal(true)}
               className={`w-full py-2 px-3 rounded-xl border font-black text-sm flex items-center justify-between transition-all ${
-                Math.abs(totalExamPoints - 10) < 0.01 
+                Math.abs(totalExamPoints - (examType === 'vsat' ? 150 : 10)) < 0.01 
                   ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20' 
                   : 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
               }`}
@@ -1040,7 +1258,7 @@ export default function ExamEditorModal({
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                           isSelected ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground'
                         }`}>
-                          {q.type === 'mcq' ? 'Trắc nghiệm' : q.type === 'tf' ? 'Đúng/Sai' : 'Điền số'}
+                          {q.type === 'mcq' ? 'Trắc nghiệm' : q.type === 'tf' ? 'Đúng/Sai' : q.type === 'matching' ? 'Ghép cặp' : 'Điền số'}
                         </span>
                         {/* Point Badge */}
                         <span className={`text-[10px] px-1.5 py-0.5 rounded font-black ${
@@ -1109,6 +1327,23 @@ export default function ExamEditorModal({
                         } else if (newType === 'saq') {
                           newOpts = [];
                           newCa = '0';
+                        } else if (newType === 'matching') {
+                          newOpts = {
+                            left: [
+                              { id: '1', text: '' },
+                              { id: '2', text: '' },
+                              { id: '3', text: '' },
+                              { id: '4', text: '' }
+                            ],
+                            right: [
+                              { id: 'A', text: '' },
+                              { id: 'B', text: '' },
+                              { id: 'C', text: '' },
+                              { id: 'D', text: '' },
+                              { id: 'E', text: '' }
+                            ]
+                          };
+                          newCa = { '1': 'A', '2': 'B', '3': 'C', '4': 'D' };
                         }
                         handleUpdateCurrentQ('type', newType);
                         handleUpdateCurrentQ('options', newOpts);
@@ -1122,6 +1357,7 @@ export default function ExamEditorModal({
                       <option value="mcq">1. Trắc nghiệm 4 lựa chọn (MCQ)</option>
                       <option value="tf">2. Trắc nghiệm Đúng / Sai 4 ý (TF)</option>
                       <option value="saq">3. Trả lời ngắn (SAQ)</option>
+                      <option value="matching">4. Ghép cặp 2 cột (V-SAT)</option>
                     </select>
                   </div>
 
@@ -1410,6 +1646,156 @@ export default function ExamEditorModal({
                   </div>
                 )}
 
+                {/* GHÉP CẶP 2 CỘT (MATCHING - CHUẨN V-SAT) */}
+                {currentQ.type === 'matching' && (() => {
+                  const mOpts = parseMatchingOptions(currentQ.options);
+                  const mCa = parseMatchingAnswer(currentQ.correct_answer);
+                  const rightLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+                  const updateMatchingOpts = (nextLeft: { id: string; text: string }[], nextRight: { id: string; text: string }[]) => {
+                    handleUpdateCurrentQ('options', { left: nextLeft, right: nextRight });
+                  };
+
+                  return (
+                    <div className="space-y-4 bg-sky-500/5 p-4 rounded-2xl border border-sky-500/20">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-bold text-sky-700 dark:text-sky-300">
+                          Cấu hình 2 cột Ghép cặp (Chuẩn V-SAT):
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextId = String(mOpts.left.length + 1);
+                              updateMatchingOpts([...mOpts.left, { id: nextId, text: '' }], mOpts.right);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-bold text-[11px] hover:bg-sky-700 transition-colors"
+                          >
+                            + Thêm ý trái
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextId = rightLetters[mOpts.right.length] || String(mOpts.right.length + 1);
+                              updateMatchingOpts(mOpts.left, [...mOpts.right, { id: nextId, text: '' }]);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold text-[11px] hover:bg-indigo-700 transition-colors"
+                          >
+                            + Thêm phương án phải
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {/* Cột trái */}
+                        <div className="space-y-2">
+                          <span className="text-[11px] font-black uppercase text-muted-foreground block">
+                            Cột trái (1, 2, 3, 4...)
+                          </span>
+                          {mOpts.left.map((item, lIdx) => (
+                            <div key={item.id} className="flex items-center gap-2">
+                              <span className="w-7 h-7 rounded-lg bg-sky-500/15 text-sky-700 dark:text-sky-300 font-black text-xs flex items-center justify-center shrink-0">
+                                {item.id}.
+                              </span>
+                              <input
+                                type="text"
+                                value={item.text}
+                                onChange={(e) => {
+                                  const nextLeft = [...mOpts.left];
+                                  nextLeft[lIdx] = { ...nextLeft[lIdx], text: e.target.value };
+                                  updateMatchingOpts(nextLeft, mOpts.right);
+                                }}
+                                placeholder={`Nội dung ý ${item.id}...`}
+                                className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                              />
+                              {mOpts.left.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextLeft = mOpts.left.filter((_, i) => i !== lIdx).map((it, i) => ({ ...it, id: String(i + 1) }));
+                                    updateMatchingOpts(nextLeft, mOpts.right);
+                                  }}
+                                  className="p-1 text-muted-foreground hover:text-rose-500"
+                                  title="Xóa ý này"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Cột phải */}
+                        <div className="space-y-2">
+                          <span className="text-[11px] font-black uppercase text-muted-foreground block">
+                            Cột phải (A, B, C, D, E, F...)
+                          </span>
+                          {mOpts.right.map((item, rIdx) => (
+                            <div key={item.id} className="flex items-center gap-2">
+                              <span className="w-7 h-7 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-black text-xs flex items-center justify-center shrink-0">
+                                {item.id}.
+                              </span>
+                              <input
+                                type="text"
+                                value={item.text}
+                                onChange={(e) => {
+                                  const nextRight = [...mOpts.right];
+                                  nextRight[rIdx] = { ...nextRight[rIdx], text: e.target.value };
+                                  updateMatchingOpts(mOpts.left, nextRight);
+                                }}
+                                placeholder={`Phương án ${item.id}...`}
+                                className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                              />
+                              {mOpts.right.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextRight = mOpts.right
+                                      .filter((_, i) => i !== rIdx)
+                                      .map((it, i) => ({ ...it, id: rightLetters[i] || String(i + 1) }));
+                                    updateMatchingOpts(mOpts.left, nextRight);
+                                  }}
+                                  className="p-1 text-muted-foreground hover:text-rose-500"
+                                  title="Xóa phương án này"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Đáp án ghép nối */}
+                      <div className="pt-2 border-t border-sky-500/20 space-y-2">
+                        <span className="text-[11px] font-black uppercase text-sky-700 dark:text-sky-300 block">
+                          Đáp án đúng cho từng ý:
+                        </span>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          {mOpts.left.map((item) => (
+                            <div key={item.id} className="flex items-center gap-2 bg-card p-2 rounded-xl border border-border">
+                              <span className="text-xs font-black text-foreground shrink-0">Ý {item.id}:</span>
+                              <select
+                                value={mCa[item.id] || ''}
+                                onChange={(e) => {
+                                  const nextCa = { ...mCa, [item.id]: e.target.value };
+                                  handleUpdateCurrentQ('correct_answer', nextCa);
+                                }}
+                                className="flex-1 rounded-lg border border-border bg-background px-2 py-1 text-xs font-bold text-primary focus:outline-none"
+                              >
+                                <option value="">-- Chọn --</option>
+                                {mOpts.right.map((r) => (
+                                  <option key={r.id} value={r.id}>{r.id}</option>
+                                ))}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* TRẢ LỜI NGẮN (SAQ) */}
                 {currentQ.type === 'saq' && (
                   <div className="space-y-2 bg-primary/5 p-4 rounded-2xl border border-primary/20">
@@ -1548,7 +1934,7 @@ export default function ExamEditorModal({
                   <p className="text-xs text-muted-foreground font-semibold m-0 mt-0.5 flex items-center gap-2">
                     <span>Tổng số: <strong className="text-foreground">{questions.length} câu</strong></span>
                     <span>•</span>
-                    <span>MCQ: <strong>{mcqCount}</strong>, Đúng/Sai: <strong>{tfCount}</strong>, Điền số: <strong>{saqCount}</strong></span>
+                    <span>MCQ: <strong>{mcqCount}</strong>, Đúng/Sai: <strong>{tfCount}</strong>, Ghép cặp: <strong>{matchingCount}</strong>, Điền số: <strong>{saqCount}</strong></span>
                   </p>
                 </div>
               </div>
@@ -1594,6 +1980,30 @@ export default function ExamEditorModal({
               {pointModalTab === 'auto' && (
                 <div className="space-y-4 animate-fade-in">
                   
+                  {/* Preset 0: Cấu trúc Chuẩn V-SAT ĐH Cần Thơ (6đ/câu - 150đ) */}
+                  <div className="p-4 rounded-2xl border border-sky-500/30 bg-sky-500/5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-sky-700 dark:text-sky-300 bg-sky-500/20 px-2 py-0.5 rounded-full mb-1">
+                          <CheckCircle2 className="h-3 w-3" /> Chuẩn V-SAT (ĐH Cần Thơ)
+                        </span>
+                        <h4 className="font-bold text-sm text-foreground m-0">Thang Điểm V-SAT 150 Điểm</h4>
+                        <p className="text-muted-foreground text-[11px] m-0 mt-0.5">
+                          Tự động gán <strong>6 điểm / câu</strong> cho toàn bộ {questions.length} câu (25 câu × 6đ = <strong>150 điểm</strong>).
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => {
+                          handleSetAllPoints(6);
+                          alert('Đã áp dụng cấu trúc điểm Chuẩn V-SAT (6đ/câu) thành công!');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shrink-0 shadow-xs flex items-center gap-1.5"
+                      >
+                        <Check className="h-3.5 w-3.5" /> Áp Dụng 6đ/Câu
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Preset 1: Cấu trúc Chuẩn Bộ GD&ĐT 2026 */}
                   <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -1713,7 +2123,7 @@ export default function ExamEditorModal({
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3 pt-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                       <div className="space-y-1 p-2.5 rounded-xl bg-background border border-border">
                         <label className="text-[11px] font-bold text-foreground block">1. Trắc nghiệm MCQ ({mcqCount} câu)</label>
                         <div className="flex items-center gap-1.5">
@@ -1753,6 +2163,21 @@ export default function ExamEditorModal({
                             min="0"
                             value={customTypePoints.saq}
                             onChange={(e) => setCustomTypePoints(prev => ({ ...prev, saq: Number(e.target.value) }))}
+                            className="w-full rounded-lg border border-border bg-card px-2.5 py-1 font-bold text-xs"
+                          />
+                          <span className="text-muted-foreground font-bold">đ/câu</span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 p-2.5 rounded-xl bg-background border border-border">
+                        <label className="text-[11px] font-bold text-foreground block">4. Ghép cặp ({matchingCount} câu)</label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            step="0.05"
+                            min="0"
+                            value={customTypePoints.matching}
+                            onChange={(e) => setCustomTypePoints(prev => ({ ...prev, matching: Number(e.target.value) }))}
                             className="w-full rounded-lg border border-border bg-card px-2.5 py-1 font-bold text-xs"
                           />
                           <span className="text-muted-foreground font-bold">đ/câu</span>
@@ -1826,6 +2251,12 @@ export default function ExamEditorModal({
                         className="px-2.5 py-1 rounded-lg bg-card border border-border hover:bg-muted font-bold text-[11px]"
                       >
                         Tất cả Điền số = 0.5đ
+                      </button>
+                      <button
+                        onClick={() => handleSetPointsByType('matching', 1.0)}
+                        className="px-2.5 py-1 rounded-lg bg-card border border-border hover:bg-muted font-bold text-[11px]"
+                      >
+                        Tất cả Ghép cặp = 1.0đ
                       </button>
                     </div>
 
@@ -1905,21 +2336,21 @@ export default function ExamEditorModal({
                     ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
                     : 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
                 }`}>
-                  {totalExamPoints} / 10.0 đ
+                  {totalExamPoints} / {examType === 'vsat' ? '150.0' : '10.0'} đ
                 </span>
-                {Math.abs(totalExamPoints - 10) > 0.01 && (
+                {Math.abs(totalExamPoints - (examType === 'vsat' ? 150 : 10)) > 0.01 && (
                   <span className="text-[11px] text-amber-600 font-semibold hidden sm:inline">
-                    (Chênh lệch {Math.abs(Math.round((10 - totalExamPoints) * 100) / 100)}đ)
+                    (Chênh lệch {Math.abs(Math.round(((examType === 'vsat' ? 150 : 10) - totalExamPoints) * 100) / 100)}đ)
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => handleBalancePoints(10)}
+                  onClick={() => handleBalancePoints(examType === 'vsat' ? 150 : 10)}
                   className="px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted font-bold text-xs text-foreground transition-colors"
                 >
-                  Cân Đối 10đ
+                  Cân Đối {examType === 'vsat' ? '150đ' : '10đ'}
                 </button>
                 <button
                   onClick={() => setShowPointModal(false)}
@@ -1950,9 +2381,35 @@ export default function ExamEditorModal({
 
             <div className="space-y-3 text-xs overflow-y-auto flex-1">
               <div className="bg-purple-500/10 border border-purple-500/20 p-4 rounded-xl space-y-2.5">
-                <p className="font-bold text-purple-700 dark:text-purple-300 m-0">
-                  Bước 1: (Tùy chọn) Tải / Dán hàng loạt ảnh của đề thi lên trước, rồi sao chép Prompt AI:
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-purple-700 dark:text-purple-300 m-0">
+                    Bước 1: Chọn chuẩn kỳ thi &amp; sao chép Prompt AI (có thể tải ảnh đề trước):
+                  </p>
+                  <div className="flex items-center gap-1 bg-background/80 p-1 rounded-xl border border-purple-500/20">
+                    <button
+                      type="button"
+                      onClick={() => setPromptMode('bgd2026')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        promptMode === 'bgd2026'
+                          ? 'bg-purple-600 text-white shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      THPT 2026
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPromptMode('vsat')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        promptMode === 'vsat'
+                          ? 'bg-sky-600 text-white shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      V-SAT (ĐH Cần Thơ)
+                    </button>
+                  </div>
+                </div>
 
                 {/* Vùng tải / dán nhiều ảnh lên Cloudinary tự động */}
                 <div
@@ -2037,19 +2494,94 @@ export default function ExamEditorModal({
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="font-bold text-foreground block">
                     Bước 2: Dán mảng JSON kết quả từ AI vào ô bên dưới:
                   </label>
-                  <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Sparkles className="h-3 w-3" /> Tự động sửa lỗi LaTeX & Escapes
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {(promptMode === 'vsat' || examType === 'vsat') && (
+                      <button
+                        type="button"
+                        onClick={() => setJsonInput(JSON.stringify([
+                          {
+                            type: 'tf',
+                            level: 'Thông hiểu',
+                            points: 6,
+                            content: 'Cho dãy số $(u_n)$ biết $u_n = 2n + 3, \\forall n \\in \\mathbb{N}^*$.',
+                            options: [
+                              { id: 'a', text: 'Dãy số $(u_n)$ bị chặn dưới.' },
+                              { id: 'b', text: 'Dãy số $(u_n)$ bị chặn trên.' },
+                              { id: 'c', text: 'Dãy số $(u_n)$ là dãy tăng.' },
+                              { id: 'd', text: 'Dãy số $(u_n)$ là cấp số cộng.' }
+                            ],
+                            correct_answer: { a: true, b: false, c: true, d: true },
+                            explanation: 'a) Đúng.\\n\\nb) Sai.\\n\\nc) Đúng.\\n\\nd) Đúng.'
+                          },
+                          {
+                            type: 'mcq',
+                            level: 'Nhận biết',
+                            points: 6,
+                            content: 'Nội dung câu hỏi trắc nghiệm 4 lựa chọn...',
+                            options: [
+                              { id: 'A', text: 'Phương án A' },
+                              { id: 'B', text: 'Phương án B' },
+                              { id: 'C', text: 'Phương án C' },
+                              { id: 'D', text: 'Phương án D' }
+                            ],
+                            correct_answer: 'A',
+                            explanation: 'Chọn A.'
+                          },
+                          {
+                            type: 'matching',
+                            level: 'Thông hiểu',
+                            points: 6,
+                            content: 'Ghép mỗi nội dung ở cột bên trái với một nội dung ở cột bên phải thành nội dung đúng.',
+                            options: {
+                              left: [
+                                { id: '1', text: 'Ý 1 ở cột trái' },
+                                { id: '2', text: 'Ý 2 ở cột trái' },
+                                { id: '3', text: 'Ý 3 ở cột trái' },
+                                { id: '4', text: 'Ý 4 ở cột trái' }
+                              ],
+                              right: [
+                                { id: 'A', text: 'Phương án A' },
+                                { id: 'B', text: 'Phương án B' },
+                                { id: 'C', text: 'Phương án C' },
+                                { id: 'D', text: 'Phương án D' },
+                                { id: 'E', text: 'Phương án E' },
+                                { id: 'F', text: 'Phương án F' }
+                              ]
+                            },
+                            correct_answer: { '1': 'A', '2': 'F', '3': 'C', '4': 'B' },
+                            explanation: 'Ý 1 ghép A; Ý 2 ghép F; Ý 3 ghép C; Ý 4 ghép B.'
+                          },
+                          {
+                            type: 'saq',
+                            level: 'Vận dụng',
+                            points: 6,
+                            content: 'Nội dung câu hỏi trả lời ngắn...',
+                            options: [],
+                            correct_answer: '10,5',
+                            explanation: 'Đáp án là 10,5.'
+                          }
+                        ], null, 2))}
+                        className="text-[10px] font-bold text-sky-700 dark:text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 px-2.5 py-0.5 rounded-full cursor-pointer transition-colors"
+                      >
+                        + Chèn JSON mẫu V-SAT
+                      </button>
+                    )}
+                    <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                      <Sparkles className="h-3 w-3" /> Tự động sửa lỗi LaTeX & Escapes
+                    </span>
+                  </div>
                 </div>
                 <textarea
                   rows={8}
                   value={jsonInput}
                   onChange={(e) => setJsonInput(e.target.value)}
-                  placeholder='[\n  {\n    "type": "mcq",\n    "level": "Nhận biết",\n    "points": 0.25,\n    "content": "...",\n    "options": [...],\n    "correct_answer": "A",\n    "explanation": "..."\n  }\n]'
+                  placeholder={(promptMode === 'vsat' || examType === 'vsat')
+                    ? '[\n  { "type": "tf", "points": 6, "content": "...", "options": [...], "correct_answer": {"a":true,...} },\n  { "type": "mcq", "points": 6, "content": "...", "options": [...], "correct_answer": "A" },\n  { "type": "matching", "points": 6, "content": "...", "options": { "left": [{"id":"1","text":"..."}], "right": [{"id":"A","text":"..."}] }, "correct_answer": {"1":"A","2":"F","3":"C","4":"B"} },\n  { "type": "saq", "points": 6, "content": "...", "options": [], "correct_answer": "10,5" }\n]'
+                    : '[\n  {\n    "type": "mcq",\n    "level": "Nhận biết",\n    "points": 0.25,\n    "content": "...",\n    "options": [...],\n    "correct_answer": "A",\n    "explanation": "..."\n  }\n]'}
                   className="w-full rounded-xl border border-border bg-background p-3 font-mono text-xs focus:outline-none"
                 />
                 <p className="text-[11px] text-muted-foreground italic m-0">

@@ -4,6 +4,7 @@ import { supabaseAdmin, getSupabaseServerClient, verifySessionToken } from '@/li
 import { ClipboardList, Award, BarChart2 } from 'lucide-react';
 import StudentExamsClient from './StudentExamsClient';
 import { filterSubjectsForStudentClass } from '@/lib/schoolUtils';
+import { sortSubjectsForStudent } from '@/lib/electiveUtils';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,15 +42,30 @@ export default async function StudentExamsPage() {
     subjectsRes,
     chaptersRes,
     examsRes,
-    examResultsRes
+    examResultsRes,
+    profileSettingsRes
   ] = await Promise.all([
     supabase.from('subjects').select('*').order('name'),
     supabase.from('chapters').select('*, lessons(*)').order('order_index', { ascending: true }),
     supabase.from('exams').select('*, subjects(*), lessons(*)'),
-    supabase.from('exam_results').select('*, exams(*, subjects(*))').eq('student_id', studentId).order('created_at', { ascending: false })
+    supabase.from('exam_results').select('*, exams(*, subjects(*))').eq('student_id', studentId).order('created_at', { ascending: false }),
+    supabase
+      .from('audit_logs')
+      .select('new_values, created_at')
+      .eq('target_table', 'student_details')
+      .eq('action', 'UPDATE_STUDENT_PROFILE_SETTINGS')
+      .eq('target_id', studentId)
+      .order('created_at', { ascending: false })
+      .limit(1)
   ]);
 
-  const subjects = filterSubjectsForStudentClass(subjectsRes.data || [], className, groupType);
+  const savedSettings = profileSettingsRes.data?.[0]?.new_values || {};
+  const rawElectiveIds: string[] = Array.isArray(savedSettings.elective_subject_ids)
+    ? savedSettings.elective_subject_ids
+    : (Array.isArray(studentDetail?.graduation_subjects) ? studentDetail.graduation_subjects : []);
+
+  const filteredSubjects = filterSubjectsForStudentClass(subjectsRes.data || [], className, groupType);
+  const subjects = sortSubjectsForStudent(filteredSubjects, rawElectiveIds, groupType);
   const subjectIds = new Set(subjects.map((s: any) => s.id));
   const chapters = (chaptersRes.data || []).filter((c: any) => subjectIds.has(c.subject_id));
   const exams = (examsRes.data || []).filter((e: any) => subjectIds.has(e.subject_id));

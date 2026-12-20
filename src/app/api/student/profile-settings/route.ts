@@ -52,6 +52,9 @@ async function getAuthenticatedStudent(request?: Request) {
 async function readLatestSettings(db: any, actualStudentId: string, studentId: string) {
   let avatar_url: string | null = null;
   let elective_subject_ids: string[] = [];
+  let target_score = '';
+  let target_major = '';
+  let target_university = '';
 
   try {
     const { data: logs } = await db
@@ -73,12 +76,16 @@ async function readLatestSettings(db: any, actualStudentId: string, studentId: s
           .filter((x: any) => typeof x === 'string' && x.trim() !== '')
           .slice(0, 2);
       }
+      if (typeof latest.target_score === 'string') target_score = latest.target_score.trim();
+      else if (typeof latest.target_score === 'number') target_score = String(latest.target_score);
+      if (typeof latest.target_major === 'string') target_major = latest.target_major.trim();
+      if (typeof latest.target_university === 'string') target_university = latest.target_university.trim();
     }
   } catch (err) {
     console.warn('[StudentProfileSettings] Error reading audit_logs:', err);
   }
 
-  return { avatar_url, elective_subject_ids };
+  return { avatar_url, elective_subject_ids, target_score, target_major, target_university };
 }
 
 export async function GET(request: Request) {
@@ -130,9 +137,27 @@ export async function POST(request: Request) {
       nextElectives = Array.from(new Set<string>(cleanIds)).slice(0, 2);
     }
 
+    let nextTargetScore = current.target_score;
+    if ('target_score' in body) {
+      nextTargetScore = String(body.target_score ?? '').trim().slice(0, 20);
+    }
+
+    let nextTargetMajor = current.target_major;
+    if ('target_major' in body) {
+      nextTargetMajor = String(body.target_major ?? '').trim().slice(0, 120);
+    }
+
+    let nextTargetUniversity = current.target_university;
+    if ('target_university' in body) {
+      nextTargetUniversity = String(body.target_university ?? '').trim().slice(0, 120);
+    }
+
     const merged = {
       avatar_url: nextAvatarUrl,
-      elective_subject_ids: nextElectives
+      elective_subject_ids: nextElectives,
+      target_score: nextTargetScore,
+      target_major: nextTargetMajor,
+      target_university: nextTargetUniversity
     };
 
     // 1. Thử cập nhật trực tiếp lên student_details nếu cột đã tồn tại

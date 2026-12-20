@@ -70,11 +70,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Database Admin Client chưa được cấu hình' }, { status: 500 });
     }
 
-    // Kiểm tra nếu profile đã tồn tại
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Kiểm tra nếu profile đã tồn tại (không phân biệt hoa/thường)
     let { data: existingProfile } = await supabaseAdmin
       .from('profiles')
       .select('*')
-      .eq('email', email.trim().toLowerCase())
+      .ilike('email', normalizedEmail)
       .maybeSingle();
 
     let targetUserId = '';
@@ -88,10 +90,10 @@ export async function POST(request: Request) {
       targetUserId = existingProfile.id;
       isUpdate = true;
 
-      // Cập nhật vai trò (role) của tài khoản cũ
+      // Cập nhật vai trò (role) và chuẩn hóa email của tài khoản cũ
       const { data: updatedProfile, error: updateError } = await supabaseAdmin
         .from('profiles')
-        .update({ role: role })
+        .update({ role: role, email: normalizedEmail })
         .eq('id', targetUserId)
         .select()
         .single();

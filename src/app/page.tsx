@@ -12,7 +12,7 @@ import MaintenanceScreen from '@/components/MaintenanceScreen';
 import { getMaintenanceStatus } from '@/lib/maintenance';
 
 export default function LandingPage() {
-  const { user, loading, loginWithGoogle } = useAuth();
+  const { user, loading, authError, clearAuthError, loginWithGoogle } = useAuth();
   const router = useRouter();
   const [darkMode, setDarkMode] = useState(false);
   const [isMaintenance, setIsMaintenance] = useState(false);
@@ -176,6 +176,20 @@ export default function LandingPage() {
                   Sử dụng tài khoản Google để truy cập nhanh chóng và bảo mật.
                 </p>
               </div>
+
+              {/* Thông báo lỗi đăng nhập nếu có */}
+              {authError && (
+                <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-start justify-between gap-2">
+                  <span>{authError}</span>
+                  <button
+                    type="button"
+                    onClick={clearAuthError}
+                    className="text-rose-500 hover:text-rose-700 font-black shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
 
               {/* Nút đăng nhập Google */}
               <div className="space-y-3">

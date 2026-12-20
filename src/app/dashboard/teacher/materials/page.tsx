@@ -97,37 +97,42 @@ export default async function TeacherMaterialsPage() {
 
   return (
     <div className="space-y-5 w-full animate-fade-in">
-      {/* HEADER BIÊN SOẠN HỌC LIỆU CHUẨN LMS */}
-      <div className="flat-card flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 relative overflow-hidden">
-        <div className="space-y-1 max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-0.5 text-xs font-bold text-primary">
-            <BookOpen className="h-3.5 w-3.5" />
-            {allowedSubjects.length > 0 
-              ? `Kho Học Liệu & Bài Giảng: ${allowedSubjects.map(s => s.name).join(', ')}`
-              : 'Kho Học Liệu & Bài Giảng'}
+      {/* HEADER BIÊN SOẠN HỌC LIỆU CHUẨN FUTURE BLUE 2.0 */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B1B55] via-[#1746D1] to-[#087CFF] p-6 sm:p-7 text-white shadow-xl shadow-blue-500/10 border border-[#00DFFF]/30">
+        <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[#00DFFF]/15 blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-md px-3.5 py-1 text-xs font-bold text-[#00DFFF] border border-white/15">
+              <BookOpen className="h-3.5 w-3.5 text-[#00DFFF]" />
+              <span>
+                {allowedSubjects.length > 0 
+                  ? `Kho Học Liệu & Bài Giảng: ${allowedSubjects.map(s => s.name).join(', ')}`
+                  : 'Kho Học Liệu & Bài Giảng'}
+              </span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black font-heading text-white uppercase tracking-tight m-0">
+              Biên Soạn Bài Giảng &amp; Học Liệu
+            </h1>
+            <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed font-medium m-0">
+              {allowedSubjects.length > 0
+                ? `Quản lý cấu trúc bài giảng, lý thuyết LaTeX, video và bài tập tự luyện cho môn: ${allowedSubjects.map(s => s.name).join(', ')}.`
+                : 'Quản lý cấu trúc chương hồi, soạn thảo lý thuyết chuẩn LaTeX, liên kết video bài giảng và bài tập tự luyện.'}
+            </p>
           </div>
-          <h1 className="text-xl sm:text-2xl font-black font-heading text-secondary dark:text-foreground tracking-tight m-0">
-            Biên Soạn Bài Giảng & Học Liệu
-          </h1>
-          <p className="text-xs text-muted-foreground font-semibold m-0">
-            {allowedSubjects.length > 0
-              ? `Quản lý cấu trúc bài giảng, lý thuyết LaTeX, video và bài tập tự luyện cho môn: ${allowedSubjects.map(s => s.name).join(', ')}.`
-              : 'Quản lý cấu trúc chương hồi, soạn thảo lý thuyết chuẩn LaTeX, liên kết video bài giảng và bài tập tự luyện.'}
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-center">
-          <div className="bg-muted/40 border border-border px-3 py-1.5 rounded-xl text-center min-w-[70px]">
-            <span className="block text-[10px] font-bold text-muted-foreground uppercase">Chương</span>
-            <span className="text-sm font-black text-foreground">{chapters.length}</span>
-          </div>
-          <div className="bg-muted/40 border border-border px-3 py-1.5 rounded-xl text-center min-w-[70px]">
-            <span className="block text-[10px] font-bold text-muted-foreground uppercase">Bài học</span>
-            <span className="text-sm font-black text-primary">{totalLessons}</span>
-          </div>
-          <div className="bg-muted/40 border border-border px-3 py-1.5 rounded-xl text-center min-w-[70px]">
-            <span className="block text-[10px] font-bold text-muted-foreground uppercase">Tài liệu</span>
-            <span className="text-sm font-black text-green-600">{totalMaterials}</span>
+          <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-center">
+            <div className="bg-white/10 backdrop-blur-md border border-white/15 px-3.5 py-2 rounded-xl text-center min-w-[76px]">
+              <span className="block text-[10px] font-bold text-blue-100/80 uppercase">Chương</span>
+              <span className="text-base font-black text-white">{chapters.length}</span>
+            </div>
+            <div className="bg-white/10 backdrop-blur-md border border-white/15 px-3.5 py-2 rounded-xl text-center min-w-[76px]">
+              <span className="block text-[10px] font-bold text-blue-100/80 uppercase">Bài học</span>
+              <span className="text-base font-black text-[#00DFFF]">{totalLessons}</span>
+            </div>
+            <div className="bg-white/10 backdrop-blur-md border border-white/15 px-3.5 py-2 rounded-xl text-center min-w-[76px]">
+              <span className="block text-[10px] font-bold text-blue-100/80 uppercase">Tài liệu</span>
+              <span className="text-base font-black text-emerald-300">{totalMaterials}</span>
+            </div>
           </div>
         </div>
       </div>

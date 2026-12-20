@@ -289,16 +289,16 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className={`min-h-screen bg-[#F4F7FC] text-[#14213D] dark:bg-[#061028] dark:text-[#F1F5F9] flex flex-col transition-colors duration-300 relative w-full overflow-x-hidden font-body ${isMaintenance ? 'pt-8' : ''}`} suppressHydrationWarning>
+    <div className={`min-h-screen bg-gradient-to-br from-[#EDF3FF] via-[#F4F7FC] to-[#EAF2FF] text-[#14213D] dark:from-[#061028] dark:via-[#071535] dark:to-[#061028] dark:text-[#F1F5F9] flex flex-col transition-colors duration-300 relative w-full overflow-x-hidden font-body ${isMaintenance ? 'pt-8' : ''}`} suppressHydrationWarning>
       
       {/* FUTURE BLUE 2.0 AI LEARNING LIGHT BACKGROUND */}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none">
         {/* Ambient subtle light glows */}
-        <div className="absolute -top-40 left-1/4 w-[600px] h-[600px] bg-[#1746D1]/6 dark:bg-[#087CFF]/12 rounded-full blur-[140px] pointer-events-none" />
-        <div className="absolute top-1/3 -right-40 w-[500px] h-[500px] bg-[#00DFFF]/6 dark:bg-[#00DFFF]/8 rounded-full blur-[140px] pointer-events-none" />
-        <div className="absolute bottom-10 left-10 w-[500px] h-[500px] bg-[#087CFF]/5 dark:bg-[#1746D1]/10 rounded-full blur-[140px] pointer-events-none" />
+        <div className="absolute -top-40 left-1/4 w-[650px] h-[650px] bg-[#1746D1]/12 dark:bg-[#087CFF]/16 rounded-full blur-[130px] pointer-events-none" />
+        <div className="absolute top-1/3 -right-40 w-[550px] h-[550px] bg-[#00DFFF]/12 dark:bg-[#00DFFF]/12 rounded-full blur-[130px] pointer-events-none" />
+        <div className="absolute bottom-10 left-10 w-[550px] h-[550px] bg-[#087CFF]/10 dark:bg-[#1746D1]/14 rounded-full blur-[130px] pointer-events-none" />
         {/* Subtle AI Grid */}
-        <div className="absolute inset-0 bg-[radial-gradient(#1746D1_0.8px,transparent_0.8px)] [background-size:24px_24px] opacity-15 dark:opacity-20" />
+        <div className="absolute inset-0 bg-[radial-gradient(#1746D1_0.85px,transparent_0.85px)] [background-size:24px_24px] opacity-[0.14] dark:opacity-20" />
       </div>
 
       {/* MAINTENANCE WARNING BANNER CHO GIÁO VIÊN / ADMIN */}
