@@ -47,9 +47,9 @@ export default function LandingPage() {
         return;
       }
       const targetRole = user.role === 'head_of_department' ? 'teacher' : user.role;
-      router.push(`/dashboard/${targetRole}`);
+      window.location.replace(`/dashboard/${targetRole}`);
     }
-  }, [user, loading, router, isMaintenance]);
+  }, [user, loading, isMaintenance]);
 
   if (isMaintenance && (!user || user.role === 'student')) {
     return <MaintenanceScreen />;

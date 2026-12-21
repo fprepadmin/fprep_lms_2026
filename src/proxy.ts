@@ -61,7 +61,12 @@ export function proxy(request: NextRequest) {
   }
 
   // 4. Bảo vệ định tuyến dựa trên vai trò (Role-based Authorization)
-  if (pathname.startsWith('/dashboard/student') && role !== 'student') {
+  const isTeacherExamPreview =
+    pathname.startsWith('/dashboard/student/exams/') &&
+    pathname !== '/dashboard/student/exams' &&
+    (role === 'teacher' || role === 'head_of_department' || role === 'admin');
+
+  if (pathname.startsWith('/dashboard/student') && role !== 'student' && !isTeacherExamPreview) {
     return NextResponse.redirect(new URL(`/dashboard/${targetDashboardRole}`, request.url));
   }
   

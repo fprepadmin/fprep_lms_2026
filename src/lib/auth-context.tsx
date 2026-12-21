@@ -83,32 +83,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let isMounted = true;
 
     const bootstrapAuth = async () => {
-      // 1. Kiểm tra kết quả Redirect trước (nếu vừa quay về từ Google OAuth trên Safari/iOS)
-      let syncedFromRedirect = false;
+      // 1. Kiểm tra phiên từ HttpOnly Cookie trước để vào ngay không bị kẹt iframe Safari
+      let hasCookieUser = false;
       try {
-        const redirectResult = await getRedirectResult(auth, browserPopupRedirectResolver);
-        if (redirectResult?.user && isMounted) {
-          const syncedUser = await syncSession(redirectResult.user);
-          if (syncedUser) syncedFromRedirect = true;
+        const res = await fetch('/api/auth/sync', { credentials: 'include', cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.user && isMounted) {
+            setUser(data.user);
+            hasCookieUser = true;
+            setLoading(false);
+          }
         }
-      } catch (err: any) {
-        if (err?.code !== 'auth/no-current-user') {
-          console.warn('[AUTH REDIRECT] Lỗi xử lý redirect result:', err?.message || err);
-        }
+      } catch (err) {
+        console.warn('Lỗi kiểm tra phiên từ cookie:', err);
       }
 
-      // 2. Kiểm tra phiên từ HttpOnly Cookie (luôn lấy role mới nhất từ DB qua GET /api/auth/sync)
-      if (!syncedFromRedirect) {
+      // 2. Kiểm tra kết quả Redirect (nếu vừa quay về từ Google OAuth trên Safari/iPad) với timeout 4s
+      if (!hasCookieUser) {
         try {
-          const res = await fetch('/api/auth/sync', { credentials: 'include', cache: 'no-store' });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.user && isMounted) {
-              setUser(data.user);
-            }
+          const redirectPromise = getRedirectResult(auth, browserPopupRedirectResolver);
+          const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000));
+          const redirectResult = await Promise.race([redirectPromise, timeoutPromise]);
+          if (redirectResult && 'user' in redirectResult && redirectResult.user && isMounted) {
+            await syncSession(redirectResult.user);
           }
-        } catch (err) {
-          console.warn('Lỗi kiểm tra phiên từ cookie:', err);
+        } catch (err: any) {
+          if (err?.code !== 'auth/no-current-user') {
+            console.warn('[AUTH REDIRECT] Lỗi xử lý redirect result:', err?.message || err);
+          }
         }
       }
 

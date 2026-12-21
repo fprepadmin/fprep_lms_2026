@@ -196,6 +196,12 @@ export default function DashboardLayout({
     router.push('/');
   };
 
+  useEffect(() => {
+    if (!loading && !user) {
+      window.location.replace('/');
+    }
+  }, [loading, user]);
+
   // Trình hiển thị trạng thái đang tải chuyên nghiệp
   if (loading) {
     return (

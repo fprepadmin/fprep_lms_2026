@@ -54,6 +54,7 @@ interface ExamSessionClientProps {
   studentId: string;
   previousResults?: any[];
   initialStudyMode?: 'practice' | 'guided';
+  isTeacherPreview?: boolean;
 }
 
 // cleanOptionText được import từ @/lib/examUtils
@@ -612,7 +613,8 @@ export default function ExamSessionClient({
   questions: initialQuestions,
   studentId,
   previousResults = [],
-  initialStudyMode = 'practice'
+  initialStudyMode = 'practice',
+  isTeacherPreview = false
 }: ExamSessionClientProps) {
   const router = useRouter();
   const supabase = createSupabaseClient();
@@ -962,28 +964,30 @@ export default function ExamSessionClient({
     const timeSpent = (exam.duration_minutes || 45) * 60 - timeLeftRef.current;
 
     try {
-      const resultPayload: any = {
-        student_id: studentId,
-        exam_id: exam.id,
-        score,
-        correct_answers: correctCount,
-        total_questions: totalCount,
-        time_spent_seconds: Math.max(0, timeSpent),
-        answers: answers
-      };
+      if (!isTeacherPreview) {
+        const resultPayload: any = {
+          student_id: studentId,
+          exam_id: exam.id,
+          score,
+          correct_answers: correctCount,
+          total_questions: totalCount,
+          time_spent_seconds: Math.max(0, timeSpent),
+          answers: answers
+        };
 
-      let { error: insertErr } = await supabase
-        .from('exam_results')
-        .insert(resultPayload);
-
-      if (insertErr && (insertErr.message?.includes('answers') || insertErr.message?.includes('schema cache'))) {
-        const { answers: _unused, ...fallbackPayload } = resultPayload;
-        const resFallback = await supabase
+        let { error: insertErr } = await supabase
           .from('exam_results')
-          .insert(fallbackPayload);
-        if (resFallback.error) throw resFallback.error;
-      } else if (insertErr) {
-        throw insertErr;
+          .insert(resultPayload);
+
+        if (insertErr && (insertErr.message?.includes('answers') || insertErr.message?.includes('schema cache'))) {
+          const { answers: _unused, ...fallbackPayload } = resultPayload;
+          const resFallback = await supabase
+            .from('exam_results')
+            .insert(fallbackPayload);
+          if (resFallback.error) throw resFallback.error;
+        } else if (insertErr) {
+          throw insertErr;
+        }
       }
 
       setResult({
@@ -1061,7 +1065,8 @@ export default function ExamSessionClient({
         {/* BANNER TỔNG KẾT ĐIỂM SỐ */}
         <div className="rounded-3xl border border-border bg-card p-6 sm:p-10 text-center space-y-6 relative overflow-hidden shadow-xl bg-gradient-to-br from-primary/10 via-card to-card">
           <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-4 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" /> Đã hoàn thành bài làm
+            <CheckCircle2 className="h-4 w-4" />
+            {isTeacherPreview ? 'Chế độ Giáo viên Làm Thử (Không lưu vào bảng điểm)' : 'Đã hoàn thành bài làm'}
           </div>
 
           <div className="space-y-1.5 max-w-2xl mx-auto">
@@ -1142,10 +1147,10 @@ export default function ExamSessionClient({
           {/* Nút điều hướng */}
           <div className="flex flex-wrap gap-3 justify-center pt-2">
             <button
-              onClick={() => router.push('/dashboard/student/exams')}
+              onClick={() => router.push(isTeacherPreview ? '/dashboard/teacher/exams' : '/dashboard/student/exams')}
               className="btn-primary text-xs py-2.5 px-6 shadow-md font-bold"
             >
-              Về Danh Sách Đề Thi
+              {isTeacherPreview ? 'Quay lại Quản lý Đề Thi' : 'Về Danh Sách Đề Thi'}
             </button>
             <button
               onClick={() => {
@@ -1519,12 +1524,16 @@ export default function ExamSessionClient({
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => {
+              if (isTeacherPreview) {
+                router.push('/dashboard/teacher/exams');
+                return;
+              }
               if (confirm('Bạn có chắc chắn muốn rời khỏi bài làm? Tiến độ làm bài hiện tại sẽ không được lưu.')) {
                 router.push('/dashboard/student/exams');
               }
             }}
             className="p-2 rounded-xl border border-border hover:bg-muted bg-background text-muted-foreground hover:text-foreground transition-colors shrink-0 touch-manipulation"
-            title="Thoát phòng thi"
+            title={isTeacherPreview ? 'Quay lại Quản lý Đề Thi' : 'Thoát phòng thi'}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -1640,6 +1649,32 @@ export default function ExamSessionClient({
         
         {/* CỘT CHÍNH (COL-SPAN-8 / 9): NỘI DUNG BÀI LÀM */}
         <div className="lg:col-span-8 xl:col-span-9 space-y-6">
+
+          {/* Banner Chế độ Giáo viên Làm Thử & Kiểm tra đề */}
+          {isTeacherPreview && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-sky-500/10 border border-sky-500/30 rounded-2xl">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 border border-sky-500/25">
+                  <Eye className="h-5 w-5" />
+                </div>
+                <div className="text-xs">
+                  <p className="font-extrabold text-sky-900 dark:text-sky-200 m-0">
+                    Chế độ Giáo viên Kiểm tra &amp; Làm thử như Học sinh
+                  </p>
+                  <p className="text-sky-800/90 dark:text-sky-300/90 m-0 mt-0.5 font-medium">
+                    Bạn đang xem đúng giao diện học sinh làm bài, có thể chọn đáp án và bấm <strong>Nộp bài</strong> để kiểm tra chấm điểm &amp; lời giải (không lưu vào bảng điểm học sinh).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => router.push('/dashboard/teacher/exams')}
+                className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shrink-0 transition-colors cursor-pointer"
+              >
+                Quay lại Quản lý đề
+              </button>
+            </div>
+          )}
 
           {/* Banner thông báo khi đang ở Chế độ 2: Luyện đề có hướng dẫn */}
           {studyMode === 'guided' && (

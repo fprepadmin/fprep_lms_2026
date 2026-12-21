@@ -5,7 +5,7 @@ import ExamSessionClient from './ExamSessionClient';
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams?: Promise<{ mode?: string }>;
+  searchParams?: Promise<{ mode?: string; preview?: string }>;
 }
 
 export default async function ExamPage({ params, searchParams }: PageProps) {
@@ -57,13 +57,21 @@ export default async function ExamPage({ params, searchParams }: PageProps) {
     .eq('exam_id', examId)
     .order('order_index', { ascending: true });
 
+  const isTeacherPreview =
+    payload.role === 'teacher' ||
+    payload.role === 'head_of_department' ||
+    payload.role === 'admin' ||
+    resolvedSearchParams?.preview === 'teacher';
+
   // 3. Lấy toàn bộ lịch sử các lần làm bài trước đó của học sinh cho đề thi này
-  const { data: previousResults } = await supabaseAdmin
-    .from('exam_results')
-    .select('*')
-    .eq('exam_id', examId)
-    .eq('student_id', studentId)
-    .order('created_at', { ascending: false });
+  const { data: previousResults } = isTeacherPreview
+    ? { data: [] }
+    : await supabaseAdmin
+        .from('exam_results')
+        .select('*')
+        .eq('exam_id', examId)
+        .eq('student_id', studentId)
+        .order('created_at', { ascending: false });
 
   return (
     <div className="w-full min-h-screen">
@@ -73,6 +81,7 @@ export default async function ExamPage({ params, searchParams }: PageProps) {
         studentId={studentId}
         previousResults={previousResults || []}
         initialStudyMode={initialMode}
+        isTeacherPreview={isTeacherPreview}
       />
     </div>
   );

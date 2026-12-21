@@ -35,20 +35,35 @@ function signSessionToken(payload: { sub: string; email: string; role: string })
 }
 
 /**
- * Tra cứu profile không phân biệt hoa/thường theo email,
- * ưu tiên role cao hơn nếu vô tình có bản ghi trùng lặp.
+ * Tra cứu profile không phân biệt hoa/thường theo email (hỗ trợ cả alias @fe.edu.vn <-> @fpt.edu.vn),
+ * ưu tiên role cao hơn nếu có bản ghi trùng lặp hoặc alias.
  */
 async function findProfileByEmail(cleanEmail: string) {
   if (!supabaseAdmin) return null;
-  const { data: rows } = await supabaseAdmin
-    .from('profiles')
-    .select('*')
-    .ilike('email', cleanEmail);
 
-  if (!rows || rows.length === 0) return null;
-  if (rows.length === 1) return rows[0];
+  const candidates = [cleanEmail];
+  const [localPart, domain] = cleanEmail.split('@');
+  if (localPart && domain === 'fe.edu.vn') {
+    candidates.push(`${localPart}@fpt.edu.vn`);
+  } else if (localPart && domain === 'fpt.edu.vn') {
+    candidates.push(`${localPart}@fe.edu.vn`);
+  }
 
-  return [...rows].sort(
+  const allRows: any[] = [];
+  for (const candidate of candidates) {
+    const { data: rows } = await supabaseAdmin
+      .from('profiles')
+      .select('*')
+      .ilike('email', candidate);
+    if (rows && rows.length > 0) {
+      allRows.push(...rows);
+    }
+  }
+
+  if (allRows.length === 0) return null;
+  if (allRows.length === 1) return allRows[0];
+
+  return [...allRows].sort(
     (a, b) => (ROLE_PRIORITY[b.role] || 0) - (ROLE_PRIORITY[a.role] || 0)
   )[0];
 }
@@ -120,8 +135,8 @@ export async function POST(request: Request) {
     let profile = await findProfileByEmail(cleanEmail);
 
     if (profile) {
-      // Chuẩn hóa email về chữ thường nếu DB đang lưu chữ hoa
-      if (profile.email !== cleanEmail) {
+      // Chuẩn hóa email về chữ thường nếu cùng địa chỉ nhưng DB đang lưu chữ hoa
+      if (profile.email && profile.email.toLowerCase() === cleanEmail && profile.email !== cleanEmail) {
         await supabaseAdmin
           .from('profiles')
           .update({ email: cleanEmail })
@@ -263,16 +278,7 @@ export async function POST(request: Request) {
       role: profile.role,
     });
 
-    const cookieStore = await cookies();
-    cookieStore.set('supabase-jwt', supabaseToken, {
-      httpOnly: true,
-      secure: isHttpsRequest(request),
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-    });
-
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       user: {
         id: effectiveUserId,
@@ -280,6 +286,14 @@ export async function POST(request: Request) {
         role: profile.role,
       },
     });
+    response.cookies.set('supabase-jwt', supabaseToken, {
+      httpOnly: true,
+      secure: isHttpsRequest(request),
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7,
+    });
+    return response;
   } catch (error: any) {
     console.error('[AUTH SYNC] Lỗi đồng bộ xác thực:', error);
     return NextResponse.json(

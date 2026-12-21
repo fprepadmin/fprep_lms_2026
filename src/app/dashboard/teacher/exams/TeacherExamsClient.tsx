@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { createSupabaseClient } from '@/lib/supabase';
 import { 
@@ -213,6 +214,7 @@ export default function TeacherExamsClient({
   const [newDuration, setNewDuration] = useState<number>(45);
 
   const [editingExamModal, setEditingExamModal] = useState<any | null>(null);
+  const [justSavedExam, setJustSavedExam] = useState<{ id: string; title: string } | null>(null);
   
   // Giao bài cho lớp Modal
   const [assigningExam, setAssigningExam] = useState<Exam | null>(null);
@@ -906,6 +908,7 @@ export default function TeacherExamsClient({
         }
       }
 
+      setJustSavedExam({ id: savedExamId, title: examMeta.title });
       alert('Đã lưu đề thi và câu hỏi thành công!');
     } catch (err: any) {
       console.error(err);
@@ -1296,6 +1299,43 @@ export default function TeacherExamsClient({
       {/* ==================================================== */}
       {mainTab === 'bank' && (
         <div className="space-y-6">
+
+          {/* Banner gợi ý kiểm tra hiển thị & làm thử như học sinh ngay sau khi vừa lưu đề */}
+          {justSavedExam && (
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-500/15 via-blue-500/10 to-indigo-500/10 border border-sky-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-fade-in">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Eye className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold text-[#14213D] dark:text-white m-0 truncate">
+                    Đã lưu đề thi: {justSavedExam.title}
+                  </p>
+                  <p className="text-[11px] text-[#475569] dark:text-slate-300 font-medium m-0 mt-0.5">
+                    Kiểm tra giao diện hiển thị (công thức, hình ảnh, ghép cột) và làm bài thử với vai trò học sinh ngay.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Link
+                  href={`/dashboard/student/exams/${justSavedExam.id}?preview=teacher`}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Làm thử như học sinh</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setJustSavedExam(null)}
+                  className="p-2 rounded-xl border border-border text-muted-foreground hover:bg-muted transition-colors"
+                  title="Đóng thông báo"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
           
           {/* 10 THẺ PHÂN LOẠI NGÂN HÀNG ĐỀ THI CHUYÊN BIỆT (ĐỒNG BỘ GIAO DIỆN HỌC SINH) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -1608,6 +1648,14 @@ export default function TeacherExamsClient({
                         <Send className="h-3.5 w-3.5" /> {isAssigned ? 'Đổi lớp' : 'Giao lớp'}
                       </button>
 
+                      <Link
+                        href={`/dashboard/student/exams/${exam.id}?preview=teacher`}
+                        className="py-2 px-3 rounded-xl text-xs font-bold text-sky-700 dark:text-sky-300 border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 flex items-center gap-1.5 transition-all"
+                        title="Kiểm tra hiển thị & làm thử như học sinh"
+                      >
+                        <Eye className="h-3.5 w-3.5" /> Làm thử
+                      </Link>
+
                       <button
                         onClick={() => setEditingExamModal(exam)}
                         className="py-2 px-3.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#1746D1] to-[#087CFF] hover:shadow-md flex items-center gap-1.5 transition-all cursor-pointer"
@@ -1838,6 +1886,14 @@ export default function TeacherExamsClient({
                       >
                         <Send className="h-3.5 w-3.5" /> {isAssigned ? 'Chỉnh sửa giao lớp' : 'Giao cho lớp'}
                       </button>
+
+                      <Link
+                        href={`/dashboard/student/exams/${exam.id}?preview=teacher`}
+                        className="py-2 px-3 rounded-xl text-xs font-bold text-sky-700 dark:text-sky-300 border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 flex items-center gap-1.5 transition-all"
+                        title="Kiểm tra hiển thị & làm thử như học sinh"
+                      >
+                        <Eye className="h-3.5 w-3.5" /> Làm thử
+                      </Link>
 
                       <button
                         onClick={() => setEditingExamModal(exam)}
