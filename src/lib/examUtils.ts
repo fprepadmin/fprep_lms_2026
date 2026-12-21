@@ -190,7 +190,8 @@ export function parseMatchingOptions(rawOptions: any): MatchingOptions {
               : [];
   }
 
-  const left: OptionItem[] = rawLeft.map((item: any, idx: number) => {
+  const rightLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let left: OptionItem[] = rawLeft.map((item: any, idx: number) => {
     if (typeof item === 'object' && item !== null) {
       return {
         id: String(item.id ?? idx + 1).trim(),
@@ -203,8 +204,7 @@ export function parseMatchingOptions(rawOptions: any): MatchingOptions {
     };
   });
 
-  const rightLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const right: OptionItem[] = rawRight.map((item: any, idx: number) => {
+  let right: OptionItem[] = rawRight.map((item: any, idx: number) => {
     if (typeof item === 'object' && item !== null) {
       return {
         id: String(item.id ?? rightLetters[idx] ?? String(idx + 1)).trim().toUpperCase(),
@@ -216,6 +216,19 @@ export function parseMatchingOptions(rawOptions: any): MatchingOptions {
       text: cleanOptionText(item)
     };
   });
+
+  // Nếu cột trái và cột phải bị đảo ngược (VD: cột trái có >4 giá trị ngắn và cột phải có 4 mệnh đề dài hơn)
+  // thì tự động hoán đổi và đánh số lại 1..N (trái) và A..Z (phải) chuẩn V-SAT
+  if (left.length > right.length && right.length > 0) {
+    const avgLeftLen = left.reduce((s, it) => s + it.text.length, 0) / left.length;
+    const avgRightLen = right.reduce((s, it) => s + it.text.length, 0) / right.length;
+    if (avgRightLen >= avgLeftLen || left[0]?.id !== '1') {
+      const origLeft = left;
+      const origRight = right;
+      left = origRight.map((it, idx) => ({ id: String(idx + 1), text: it.text }));
+      right = origLeft.map((it, idx) => ({ id: rightLetters[idx] || String(idx + 1), text: it.text }));
+    }
+  }
 
   return { left, right };
 }
