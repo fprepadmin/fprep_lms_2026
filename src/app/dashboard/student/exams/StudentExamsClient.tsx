@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ClipboardList, Award, Clock, ChevronRight, CheckCircle2, 
   ChevronDown, ChevronUp, BookOpen, Search, Sparkles,
-  FileCheck, Target, Layers, ArrowRight, RotateCcw, Calendar, TrendingUp, Trophy,
+  FileCheck, Target, Layers, ArrowRight, ArrowLeft, RotateCcw, Calendar, TrendingUp, Trophy,
   History, Eye, FileText, Check, AlertCircle, Lightbulb
 } from 'lucide-react';
 import Link from 'next/link';
@@ -82,11 +82,51 @@ export default function StudentExamsClient({
   studentId
 }: StudentExamsClientProps) {
   const [activeCategory, setActiveCategory] = useState<StudentExamCategory>('topic');
+  const [isSubPageOpen, setIsSubPageOpen] = useState<boolean>(false);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(subjects[0]?.id || '');
   const [expandedChapters, setExpandedChapters] = useState<Record<string, boolean>>({});
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [inspectingSubmission, setInspectingSubmission] = useState<any | null>(null);
   const [studyMode, setStudyMode] = useState<'practice' | 'guided'>('practice');
+
+  // Đồng bộ URL ?category=... để hỗ trợ nút Back của trình duyệt và mở trang con
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const cat = params.get('category') as StudentExamCategory | null;
+      if (cat) {
+        setActiveCategory(cat);
+        setIsSubPageOpen(true);
+      } else {
+        setIsSubPageOpen(false);
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
+
+  const openCategorySubPage = (catId: StudentExamCategory) => {
+    setActiveCategory(catId);
+    setIsSubPageOpen(true);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('category', catId);
+      window.history.pushState({}, '', url.toString());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const backToCategoryHub = () => {
+    setIsSubPageOpen(false);
+    setSearchKeyword('');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('category');
+      window.history.pushState({}, '', url.toString());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   // Toggle thu phóng Chương
   const toggleChapter = (chapterId: string) => {
@@ -147,71 +187,81 @@ export default function StudentExamsClient({
   const selectedSubject = subjects.find(s => s.id === selectedSubjectId) || subjects[0];
   const subjectChapters = chapters.filter(c => c.subject_id === selectedSubject?.id);
 
-  // Đề thi đã lọc theo danh mục & môn
-  const filteredExams = exams.filter(exam => {
-    const cat = categorizeExam(exam);
-    if (cat !== activeCategory) return false;
-    if (activeCategory !== 'topic' && selectedSubjectId && exam.subject_id !== selectedSubjectId) {
-      if (selectedSubjectId !== 'all' && exam.subject_id !== selectedSubjectId) return false;
-    }
-    if (searchKeyword.trim()) {
-      const kw = searchKeyword.toLowerCase();
-      return (exam.title || '').toLowerCase().includes(kw);
-    }
-    return true;
-  });
+  // Đề thi đã lọc theo danh mục & môn (sắp xếp tự nhiên Đề 01 -> 02 -> 03...)
+  const filteredExams = exams
+    .filter(exam => {
+      const cat = categorizeExam(exam);
+      if (cat !== activeCategory) return false;
+      if (activeCategory !== 'topic' && selectedSubjectId && exam.subject_id !== selectedSubjectId) {
+        if (selectedSubjectId !== 'all' && exam.subject_id !== selectedSubjectId) return false;
+      }
+      if (searchKeyword.trim()) {
+        const kw = searchKeyword.toLowerCase();
+        return (exam.title || '').toLowerCase().includes(kw);
+      }
+      return true;
+    })
+    .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'vi', { numeric: true, sensitivity: 'base' }));
 
-  // Render thẻ đề thi chuẩn Future Blue 2.0
-  const renderExamCard = (exam: Exam) => {
+  // Render dòng đề thi dạng List chuẩn Future Blue 2.0
+  const renderExamCard = (exam: Exam, idx: number) => {
     const bestRes = getBestResult(exam.id);
     const hasTaken = Boolean(bestRes);
+    const isVsatItem = exam.exam_type === 'vsat' || (exam.title || '').toLowerCase().includes('vsat') || (exam.title || '').toLowerCase().includes('v-sat');
+    const maxScoreLabel = isVsatItem || Number(bestRes?.score) > 10 ? 150 : 10;
 
     return (
       <div 
         key={exam.id}
-        className="p-5 rounded-[18px] bg-white dark:bg-[#0B1B55]/70 border border-[#E2E8F0] dark:border-[#1B317A] flex flex-col justify-between gap-4 shadow-[0_4px_20px_-2px_rgba(11,27,85,0.04)] hover:shadow-[0_8px_30px_rgba(23,70,209,0.12)] hover:border-[#1746D1]/40 transition-all group"
+        className="p-4 sm:px-5 rounded-2xl bg-white dark:bg-[#0B1B55]/80 border border-[#E2E8F0] dark:border-[#1B317A] flex flex-col md:flex-row md:items-center justify-between gap-3.5 shadow-[0_2px_12px_-2px_rgba(11,27,85,0.04)] hover:shadow-[0_6px_24px_rgba(23,70,209,0.12)] hover:border-[#1746D1]/50 transition-all group"
       >
-        <div className="space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <h4 
-              className="font-bold font-heading text-[15px] text-[#14213D] dark:text-white line-clamp-3 break-words m-0 leading-snug group-hover:text-[#1746D1] transition-colors"
-              title={exam.title}
-            >
-              {exam.title}
-            </h4>
-            {hasTaken ? (
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-xs font-black shrink-0 font-body">
-                {bestRes?.score}/10đ
-              </span>
-            ) : (
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[#1746D1] dark:text-blue-300 text-[10px] font-bold shrink-0 font-body">
-                Mới
-              </span>
-            )}
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0B1B55] to-[#1746D1] text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs">
+            {idx + 1}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold font-body">
-            <span className="flex items-center gap-1 text-[#64748B] dark:text-slate-300 bg-[#F1F5F9] dark:bg-slate-800 px-2.5 py-0.5 rounded-md border border-[#E2E8F0] dark:border-slate-700 text-[11px]">
-              <Clock className="h-3 w-3 text-[#1746D1] dark:text-cyan-400" /> {exam.duration_minutes} phút
-            </span>
-            {exam.subjects?.name && (
-              <span className="bg-[#1746D1]/10 text-[#1746D1] dark:text-blue-300 border border-[#1746D1]/20 px-2.5 py-0.5 rounded-md text-[10px] font-bold">
-                {exam.subjects.name}
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 
+                className="font-bold font-heading text-sm sm:text-[15px] text-[#14213D] dark:text-white m-0 leading-snug group-hover:text-[#1746D1] dark:group-hover:text-[#00DFFF] transition-colors"
+                title={exam.title}
+              >
+                {exam.title}
+              </h4>
+              {hasTaken ? (
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-xs font-black shrink-0 font-body">
+                  {bestRes?.score}/{maxScoreLabel}đ
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[#1746D1] dark:text-blue-300 text-[10px] font-bold shrink-0 font-body">
+                  Mới
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold font-body">
+              <span className="flex items-center gap-1 text-[#64748B] dark:text-slate-300 bg-[#F1F5F9] dark:bg-slate-800 px-2.5 py-0.5 rounded-md border border-[#E2E8F0] dark:border-slate-700 text-[11px]">
+                <Clock className="h-3 w-3 text-[#1746D1] dark:text-cyan-400" /> {exam.duration_minutes} phút
               </span>
-            )}
-            {hasTaken && (
-              <span className="text-[#16A36A] text-[11px] font-bold flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#16A36A]" /> Đã nộp bài
-              </span>
-            )}
+              {exam.subjects?.name && (
+                <span className="bg-[#1746D1]/10 text-[#1746D1] dark:text-blue-300 border border-[#1746D1]/20 px-2.5 py-0.5 rounded-md text-[10px] font-bold">
+                  {exam.subjects.name}
+                </span>
+              )}
+              {hasTaken ? (
+                <span className="text-[#16A36A] text-[11px] font-bold flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#16A36A]" /> Đã nộp bài ({`Đúng ${bestRes?.correct_answers}/${bestRes?.total_questions} câu`})
+                </span>
+              ) : (
+                <span className="text-[11px] text-[#64748B] dark:text-slate-400 font-semibold">
+                  Chưa làm bài
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between gap-2 font-body">
-          <span className="text-[11px] text-[#64748B] dark:text-slate-400 font-semibold truncate">
-            {hasTaken ? `Đúng ${bestRes?.correct_answers}/${bestRes?.total_questions} câu` : 'Chưa làm bài'}
-          </span>
-
+        <div className="flex items-center justify-end gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-[#E2E8F0] dark:border-slate-800 font-body">
           <div className="flex items-center gap-1.5 shrink-0">
             {hasTaken && (
               <button
@@ -222,7 +272,7 @@ export default function StudentExamsClient({
                     exams: exam
                   });
                 }}
-                className="px-2.5 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
+                className="px-3 py-2 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
                 title="Xem lại bài đã làm"
               >
                 <Eye className="h-3.5 w-3.5" />
@@ -438,39 +488,67 @@ export default function StudentExamsClient({
         </button>
       </div>
 
-      {/* THANH TAB 9 PHÂN LOẠI ĐỀ THI CHUẨN FUTURE BLUE 2.0 */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {categories.map((cat) => {
-          const isActive = activeCategory === cat.id;
-          const themeStyle = getCatTheme(cat.id, isActive);
-          return (
-            <button
-              key={cat.id}
-              onClick={() => setActiveCategory(cat.id as any)}
-              className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-3 cursor-pointer hover:-translate-y-0.5 ${themeStyle.card}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className={`p-2 rounded-xl border ${themeStyle.icon}`}>
-                  {cat.icon}
+      {/* TRANG CHÍNH: BỘ CHỌN 10 DANH MỤC ĐỀ THI LỚN */}
+      {!isSubPageOpen ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {categories.map((cat) => {
+            const themeStyle = getCatTheme(cat.id, false);
+            return (
+              <button
+                key={cat.id}
+                onClick={() => openCategorySubPage(cat.id as StudentExamCategory)}
+                className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-3 cursor-pointer hover:-translate-y-0.5 hover:border-[#1746D1]/60 hover:shadow-md ${themeStyle.card}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className={`p-2 rounded-xl border ${themeStyle.icon}`}>
+                    {cat.icon}
+                  </div>
+                  <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${themeStyle.badge}`}>
+                    {cat.count} đề
+                  </span>
                 </div>
-                <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${themeStyle.badge}`}>
-                  {cat.count} đề
+                <div>
+                  <span className={`block text-xs sm:text-[13px] font-extrabold tracking-tight ${themeStyle.title}`}>
+                    {cat.label}
+                  </span>
+                  <span className={`text-[11px] font-medium line-clamp-1 mt-0.5 block ${themeStyle.desc}`}>
+                    {cat.desc}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        /* TRANG CON: DANH SÁCH ĐỀ THI CỦA MỤC ĐÃ CHỌN */
+        <div className="space-y-5 animate-fade-in">
+          {/* Thanh điều hướng quay lại danh mục lớn */}
+          <div className="bg-white dark:bg-[#0B1B55]/90 border border-[#E2E8F0] dark:border-[#1B317A] rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={backToCategoryHub}
+                className="px-3.5 py-2 rounded-xl bg-[#F1F5F9] dark:bg-[#0D2063] hover:bg-[#1746D1] hover:text-white text-[#14213D] dark:text-white border border-[#E2E8F0] dark:border-[#1B317A] text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Quay lại Danh mục</span>
+              </button>
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-[#14213D] dark:text-white min-w-0">
+                <span className="text-[#64748B] dark:text-slate-400 hidden sm:inline font-bold">Kho đề</span>
+                <ChevronRight className="h-4 w-4 text-[#64748B] hidden sm:inline shrink-0" />
+                <span className="text-[#1746D1] dark:text-[#00DFFF] flex items-center gap-1.5 truncate">
+                  {currentCategoryMeta.icon}
+                  <span className="truncate">{currentCategoryMeta.label}</span>
                 </span>
               </div>
-              <div>
-                <span className={`block text-xs sm:text-[13px] font-extrabold tracking-tight ${themeStyle.title}`}>
-                  {cat.label}
-                </span>
-                <span className={`text-[11px] font-medium line-clamp-1 mt-0.5 block ${themeStyle.desc}`}>
-                  {cat.desc}
-                </span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+            </div>
 
-      {/* THANH BỘ LỌC MÔN HỌC & TÌM KIẾM */}
+            <span className="text-xs font-black px-3 py-1 rounded-full bg-[#1746D1]/10 text-[#1746D1] dark:bg-[#00DFFF]/15 dark:text-[#00DFFF] border border-[#1746D1]/20 shrink-0">
+              {currentCategoryMeta.count} đề
+            </span>
+          </div>
+
+          {/* THANH BỘ LỌC MÔN HỌC & TÌM KIẾM */}
       <div className="bg-white dark:bg-[#0B1B55]/90 border border-[#E2E8F0] dark:border-[#1B317A] rounded-2xl p-4 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
         
         {/* Lựa chọn môn học */}
@@ -763,10 +841,12 @@ export default function StudentExamsClient({
               </p>
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredExams.map(renderExamCard)}
+            <div className="space-y-3">
+              {filteredExams.map((exam, idx) => renderExamCard(exam, idx))}
             </div>
           )}
+        </div>
+      )}
         </div>
       )}
 

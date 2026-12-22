@@ -8,7 +8,7 @@ import {
   ClipboardList, Plus, Search, Clock, HelpCircle, 
   Trash2, Edit3, Copy, Award, CheckCircle2, 
   Filter, Layers, BookOpen, AlertCircle, X, Sparkles,
-  Send, Users, BarChart2, CheckSquare, ArrowRight,
+  Send, Users, BarChart2, CheckSquare, ArrowRight, ArrowLeft, ChevronRight,
   Download, Eye, Calendar, FileText, Check, AlertTriangle, Trophy, TrendingUp,
   List, LayoutGrid
 } from 'lucide-react';
@@ -199,6 +199,46 @@ export default function TeacherExamsClient({
 
   // Ngân hàng đề thi State
   const [activeCategory, setActiveCategory] = useState<ExamCategory>('all');
+  const [isCategorySubPageOpen, setIsCategorySubPageOpen] = useState<boolean>(false);
+
+  // Đồng bộ URL ?category=... cho trang con danh mục đề thi của giáo viên
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      const cat = params.get('category') as ExamCategory | null;
+      if (cat && EXAM_CATEGORY_META[cat]) {
+        setActiveCategory(cat);
+        setIsCategorySubPageOpen(true);
+      } else {
+        setIsCategorySubPageOpen(false);
+      }
+    };
+    syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
+
+  const openCategorySubPage = (catId: ExamCategory) => {
+    setActiveCategory(catId);
+    setIsCategorySubPageOpen(true);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('category', catId);
+      window.history.pushState({}, '', url.toString());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const backToCategoryHub = () => {
+    setIsCategorySubPageOpen(false);
+    setSearchKeyword('');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('category');
+      window.history.pushState({}, '', url.toString());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
   const [assignmentFilter, setAssignmentFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
@@ -1337,50 +1377,81 @@ export default function TeacherExamsClient({
             </div>
           )}
           
-          {/* 10 THẺ PHÂN LOẠI NGÂN HÀNG ĐỀ THI CHUYÊN BIỆT (ĐỒNG BỘ GIAO DIỆN HỌC SINH) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {[
-              { id: 'all', count: stats.total, icon: <Layers className="h-4 w-4" /> },
-              { id: 'topic', count: stats.topic, icon: <BookOpen className="h-4 w-4" /> },
-              { id: 'regular', count: stats.regular, icon: <Clock className="h-4 w-4" /> },
-              { id: 'mid_term_1', count: stats.mid_term_1, icon: <Calendar className="h-4 w-4" /> },
-              { id: 'final_term_1', count: stats.final_term_1, icon: <CheckCircle2 className="h-4 w-4" /> },
-              { id: 'mid_term_2', count: stats.mid_term_2, icon: <Calendar className="h-4 w-4" /> },
-              { id: 'final_term_2', count: stats.final_term_2, icon: <CheckCircle2 className="h-4 w-4" /> },
-              { id: 'thptqg', count: stats.thptqg, icon: <Award className="h-4 w-4" /> },
-              { id: 'vsat', count: stats.vsat, icon: <TrendingUp className="h-4 w-4" /> },
-              { id: 'dgnl', count: stats.dgnl, icon: <Sparkles className="h-4 w-4" /> }
-            ].map((cat) => {
-              const isActive = activeCategory === cat.id;
-              const meta = EXAM_CATEGORY_META[cat.id as ExamCategory];
-              const themeStyle = getCategoryTheme(cat.id, isActive);
+          {/* 10 THẺ PHÂN LOẠI NGÂN HÀNG ĐỀ THI CHUYÊN BIỆT -> MỞ TRANG CON KHI BẤM */}
+          {!isCategorySubPageOpen ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {[
+                { id: 'all', count: stats.total, icon: <Layers className="h-4 w-4" /> },
+                { id: 'topic', count: stats.topic, icon: <BookOpen className="h-4 w-4" /> },
+                { id: 'regular', count: stats.regular, icon: <Clock className="h-4 w-4" /> },
+                { id: 'mid_term_1', count: stats.mid_term_1, icon: <Calendar className="h-4 w-4" /> },
+                { id: 'final_term_1', count: stats.final_term_1, icon: <CheckCircle2 className="h-4 w-4" /> },
+                { id: 'mid_term_2', count: stats.mid_term_2, icon: <Calendar className="h-4 w-4" /> },
+                { id: 'final_term_2', count: stats.final_term_2, icon: <CheckCircle2 className="h-4 w-4" /> },
+                { id: 'thptqg', count: stats.thptqg, icon: <Award className="h-4 w-4" /> },
+                { id: 'vsat', count: stats.vsat, icon: <TrendingUp className="h-4 w-4" /> },
+                { id: 'dgnl', count: stats.dgnl, icon: <Sparkles className="h-4 w-4" /> }
+              ].map((cat) => {
+                const meta = EXAM_CATEGORY_META[cat.id as ExamCategory];
+                const themeStyle = getCategoryTheme(cat.id, false);
 
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => setActiveCategory(cat.id as any)}
-                  className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-3 cursor-pointer hover:-translate-y-0.5 ${themeStyle.card}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className={`p-2 rounded-xl border ${themeStyle.icon}`}>
-                      {cat.icon}
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => openCategorySubPage(cat.id as ExamCategory)}
+                    className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-3 cursor-pointer hover:-translate-y-0.5 hover:border-[#1746D1]/60 hover:shadow-md ${themeStyle.card}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className={`p-2 rounded-xl border ${themeStyle.icon}`}>
+                        {cat.icon}
+                      </div>
+                      <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${themeStyle.badge}`}>
+                        {cat.count} đề
+                      </span>
                     </div>
-                    <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${themeStyle.badge}`}>
-                      {cat.count} đề
+                    <div>
+                      <span className={`block text-xs sm:text-[13px] font-extrabold tracking-tight ${themeStyle.title}`}>
+                        {meta.label}
+                      </span>
+                      <span className={`text-[11px] font-medium line-clamp-1 mt-0.5 block ${themeStyle.desc}`}>
+                        {meta.desc}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-4 animate-fade-in">
+              {/* Thanh điều hướng Trang con cho Giáo viên */}
+              <div className="bg-white dark:bg-[#0B1B55]/90 border border-[#E2E8F0] dark:border-[#1B317A] rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={backToCategoryHub}
+                    className="px-3.5 py-2 rounded-xl bg-[#F1F5F9] dark:bg-[#0D2063] hover:bg-[#1746D1] hover:text-white text-[#14213D] dark:text-white border border-[#E2E8F0] dark:border-[#1B317A] text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Quay lại Danh mục</span>
+                  </button>
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-[#14213D] dark:text-white min-w-0">
+                    <span className="text-[#64748B] dark:text-slate-400 hidden sm:inline font-bold">Ngân hàng đề</span>
+                    <ChevronRight className="h-4 w-4 text-[#64748B] hidden sm:inline shrink-0" />
+                    <span className="text-[#1746D1] dark:text-[#00DFFF] truncate">
+                      {EXAM_CATEGORY_META[activeCategory]?.label}
                     </span>
                   </div>
-                  <div>
-                    <span className={`block text-xs sm:text-[13px] font-extrabold tracking-tight ${themeStyle.title}`}>
-                      {meta.label}
-                    </span>
-                    <span className={`text-[11px] font-medium line-clamp-1 mt-0.5 block ${themeStyle.desc}`}>
-                      {meta.desc}
-                    </span>
-                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreateModal(activeCategory === 'all' ? undefined : activeCategory)}
+                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#1746D1] to-[#087CFF] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity cursor-pointer shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Tạo đề {EXAM_CATEGORY_META[activeCategory]?.shortLabel}</span>
                 </button>
-              );
-            })}
-          </div>
+              </div>
 
           {/* THANH CÔNG CỤ & TẠO ĐỀ NHANH */}
           <div className="flat-card flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1906,6 +1977,8 @@ export default function TeacherExamsClient({
                   </div>
                 );
               })}
+            </div>
+          )}
             </div>
           )}
 
