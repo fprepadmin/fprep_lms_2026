@@ -161,6 +161,7 @@ function formatTime(seconds: number): string {
 
 interface ExamTimerProps {
   initialSeconds: number;
+  expiresAt: number;
   isSubmitted: boolean;
   onTimeUp: () => void;
   onTick?: (secondsLeft: number) => void;
@@ -168,6 +169,7 @@ interface ExamTimerProps {
 
 const ExamTimer = React.memo(function ExamTimer({
   initialSeconds,
+  expiresAt,
   isSubmitted,
   onTimeUp,
   onTick
@@ -177,25 +179,31 @@ const ExamTimer = React.memo(function ExamTimer({
   onTimeUpRef.current = onTimeUp;
   const onTickRef = useRef(onTick);
   onTickRef.current = onTick;
+  const hasFiredTimeUpRef = useRef(false);
+
+  useEffect(() => {
+    hasFiredTimeUpRef.current = false;
+    const syncRemaining = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+    setSeconds(syncRemaining);
+    onTickRef.current?.(syncRemaining);
+  }, [expiresAt, initialSeconds]);
 
   useEffect(() => {
     if (isSubmitted) return;
 
-    const timer = setInterval(() => {
-      setSeconds(prev => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          onTimeUpRef.current();
-          return 0;
-        }
-        const next = prev - 1;
-        onTickRef.current?.(next);
-        return next;
-      });
-    }, 1000);
+    const tick = () => {
+      const remaining = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+      setSeconds(remaining);
+      onTickRef.current?.(remaining);
+      if (remaining <= 0 && !hasFiredTimeUpRef.current) {
+        hasFiredTimeUpRef.current = true;
+        onTimeUpRef.current();
+      }
+    };
 
+    const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [isSubmitted]);
+  }, [isSubmitted, expiresAt]);
 
   return (
     <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm shrink-0 transition-colors ${
@@ -646,7 +654,15 @@ export default function ExamSessionClient({
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [flaggedQuestions, setFlaggedQuestions] = useState<Record<string, boolean>>({});
-  const timeLeftRef = useRef((exam.duration_minutes || 45) * 60);
+  const totalDurationSeconds = (exam.duration_minutes || 45) * 60;
+  const timeLeftRef = useRef(totalDurationSeconds);
+  const [timerExpiresAt, setTimerExpiresAt] = useState<number>(() => Date.now() + totalDurationSeconds * 1000);
+  const [timerInitialSeconds, setTimerInitialSeconds] = useState<number>(totalDurationSeconds);
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [draftRestoredNotice, setDraftRestoredNotice] = useState<string | null>(null);
+  const [pendingAutoSubmit, setPendingAutoSubmit] = useState<boolean>(false);
+  const hasHydratedDraftRef = useRef<boolean>(false);
+  const draftStorageKey = `fprep_exam_draft_${studentId}_${exam.id}`;
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -689,15 +705,114 @@ export default function ExamSessionClient({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [questions.length]);
 
-  // Tự động mở bài làm cũ nếu có URL param ?mode=review
+  // Tự động mở bài làm cũ nếu có URL param ?mode=review, hoặc khôi phục bài đang làm dở khi mất mạng/thoát ra
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('mode') === 'review' && previousResults && previousResults.length > 0) {
-        loadAttemptIntoReview(previousResults[0], 0);
-      }
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'review' && previousResults && previousResults.length > 0) {
+      hasHydratedDraftRef.current = true;
+      loadAttemptIntoReview(previousResults[0], 0);
+      return;
     }
-  }, [previousResults, loadAttemptIntoReview]);
+
+    if (isTeacherPreview) {
+      hasHydratedDraftRef.current = true;
+      return;
+    }
+
+    try {
+      const rawDraft = localStorage.getItem(draftStorageKey);
+      if (rawDraft) {
+        const draft = JSON.parse(rawDraft);
+        const now = Date.now();
+        const savedExpiresAt = Number(draft.expiresAt) || (now + totalDurationSeconds * 1000);
+        const remainingSecs = Math.max(0, Math.floor((savedExpiresAt - now) / 1000));
+
+        if (draft.answers && typeof draft.answers === 'object') {
+          setAnswers(draft.answers);
+        }
+        if (draft.flaggedQuestions && typeof draft.flaggedQuestions === 'object') {
+          setFlaggedQuestions(draft.flaggedQuestions);
+        }
+        if (typeof draft.currentQuestionIndex === 'number' && draft.currentQuestionIndex >= 0 && draft.currentQuestionIndex < questions.length) {
+          setCurrentQuestionIndex(draft.currentQuestionIndex);
+        }
+
+        setTimerExpiresAt(savedExpiresAt);
+        setTimerInitialSeconds(remainingSecs);
+        timeLeftRef.current = remainingSecs;
+
+        if (remainingSecs <= 0 || draft.pendingAutoSubmit) {
+          setDraftRestoredNotice('Đã hết thời gian làm bài trong lúc bạn mất kết nối. Hệ thống đang tự động nộp bài làm đã lưu...');
+          setPendingAutoSubmit(true);
+        } else {
+          const mins = Math.floor(remainingSecs / 60);
+          const secs = remainingSecs % 60;
+          setDraftRestoredNotice(`Đã khôi phục bài làm đang làm dở (còn ${mins} phút ${secs.toString().padStart(2, '0')} giây).`);
+          setTimeout(() => setDraftRestoredNotice(null), 6000);
+        }
+      } else {
+        const freshExpiresAt = Date.now() + totalDurationSeconds * 1000;
+        setTimerExpiresAt(freshExpiresAt);
+        setTimerInitialSeconds(totalDurationSeconds);
+        localStorage.setItem(draftStorageKey, JSON.stringify({
+          answers: {},
+          flaggedQuestions: {},
+          currentQuestionIndex: 0,
+          startedAt: Date.now(),
+          expiresAt: freshExpiresAt,
+          pendingAutoSubmit: false,
+          updatedAt: Date.now()
+        }));
+      }
+    } catch (e) {
+      console.warn('Không thể khôi phục bài làm tạm:', e);
+    } finally {
+      hasHydratedDraftRef.current = true;
+    }
+  }, [previousResults, loadAttemptIntoReview, draftStorageKey, isTeacherPreview, totalDurationSeconds, questions.length]);
+
+  // Theo dõi trạng thái kết nối mạng (online / offline)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOnline(navigator.onLine);
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  // Tự động lưu nháp bài làm vào localStorage mỗi khi có thay đổi
+  useEffect(() => {
+    if (!hasHydratedDraftRef.current || isSubmitted || isTeacherPreview || isReviewingHistory) return;
+    try {
+      const rawExisting = localStorage.getItem(draftStorageKey);
+      const existing = rawExisting ? JSON.parse(rawExisting) : {};
+      localStorage.setItem(draftStorageKey, JSON.stringify({
+        answers,
+        flaggedQuestions,
+        currentQuestionIndex,
+        startedAt: existing.startedAt || Date.now(),
+        expiresAt: timerExpiresAt,
+        pendingAutoSubmit,
+        updatedAt: Date.now()
+      }));
+    } catch (e) {
+      console.warn('Không thể lưu nháp bài làm:', e);
+    }
+  }, [answers, flaggedQuestions, currentQuestionIndex, timerExpiresAt, pendingAutoSubmit, isSubmitted, isTeacherPreview, isReviewingHistory, draftStorageKey]);
+
+  // Tự động nộp bài ngay khi có mạng trở lại hoặc ngay sau khi khôi phục bài đã hết giờ
+  useEffect(() => {
+    if (pendingAutoSubmit && isOnline && !isSubmitted && !submitting) {
+      setPendingAutoSubmit(false);
+      submitTestRef.current(true);
+    }
+  }, [pendingAutoSubmit, isOnline, isSubmitted, submitting]);
 
   // Kết quả sau khi nộp bài
   const [result, setResult] = useState<{
@@ -857,7 +972,11 @@ export default function ExamSessionClient({
 
   // Nộp bài tự động khi hết giờ
   const handleAutoSubmit = useCallback(async () => {
-    alert('Đã hết thời gian làm bài! Hệ thống tự động nộp bài thi của bạn.');
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setPendingAutoSubmit(true);
+      setDraftRestoredNotice('Hết giờ làm bài nhưng đang mất kết nối mạng. Bài làm đã được lưu tạm và sẽ tự động nộp ngay khi có mạng!');
+      return;
+    }
     await submitTestRef.current(true);
   }, []);
 
@@ -1000,11 +1119,21 @@ export default function ExamSessionClient({
         part3Correct: part3Score
       });
       setIsSubmitted(true);
+      setPendingAutoSubmit(false);
+      setDraftRestoredNotice(null);
+      if (!isTeacherPreview) {
+        try { localStorage.removeItem(draftStorageKey); } catch (e) {}
+      }
       setShowConfirmModal(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       console.error('Lỗi khi nộp bài:', err);
-      alert('Không thể lưu kết quả bài làm. Vui lòng thử lại!');
+      if (force) {
+        setPendingAutoSubmit(true);
+        setDraftRestoredNotice('Không thể kết nối máy chủ để nộp bài lúc hết giờ. Bài làm đã được lưu tạm và sẽ tự động nộp lại ngay khi có mạng!');
+      } else {
+        alert('Không thể lưu kết quả bài làm. Vui lòng kiểm tra kết nối mạng và thử lại!');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1154,9 +1283,27 @@ export default function ExamSessionClient({
             </button>
             <button
               onClick={() => {
+                const freshExpiresAt = Date.now() + totalDurationSeconds * 1000;
                 setAnswers({});
                 setFlaggedQuestions({});
-                timeLeftRef.current = (exam.duration_minutes || 45) * 60;
+                timeLeftRef.current = totalDurationSeconds;
+                setTimerExpiresAt(freshExpiresAt);
+                setTimerInitialSeconds(totalDurationSeconds);
+                setPendingAutoSubmit(false);
+                setDraftRestoredNotice(null);
+                if (!isTeacherPreview) {
+                  try {
+                    localStorage.setItem(draftStorageKey, JSON.stringify({
+                      answers: {},
+                      flaggedQuestions: {},
+                      currentQuestionIndex: 0,
+                      startedAt: Date.now(),
+                      expiresAt: freshExpiresAt,
+                      pendingAutoSubmit: false,
+                      updatedAt: Date.now()
+                    }));
+                  } catch (e) {}
+                }
                 setIsSubmitted(false);
                 setResult(null);
                 setCurrentQuestionIndex(0);
@@ -1528,7 +1675,7 @@ export default function ExamSessionClient({
                 router.push('/dashboard/teacher/exams');
                 return;
               }
-              if (confirm('Bạn có chắc chắn muốn rời khỏi bài làm? Tiến độ làm bài hiện tại sẽ không được lưu.')) {
+              if (confirm('Bạn muốn tạm rời khỏi phòng thi? Bài làm và thời gian còn lại đã được lưu tạm trên thiết bị để bạn vào làm tiếp.')) {
                 router.push('/dashboard/student/exams');
               }
             }}
@@ -1551,12 +1698,28 @@ export default function ExamSessionClient({
         </div>
 
         {/* Cột giữa: Đồng hồ đếm ngược nổi bật (Cô lập state để không re-render đề thi) */}
-        <ExamTimer
-          initialSeconds={(exam.duration_minutes || 45) * 60}
-          isSubmitted={isSubmitted}
-          onTimeUp={handleAutoSubmit}
-          onTick={handleTick}
-        />
+        <div className="flex items-center gap-2 shrink-0">
+          <ExamTimer
+            initialSeconds={timerInitialSeconds}
+            expiresAt={timerExpiresAt}
+            isSubmitted={isSubmitted}
+            onTimeUp={handleAutoSubmit}
+            onTick={handleTick}
+          />
+          {!isTeacherPreview && (
+            <span
+              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold border ${
+                isOnline
+                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 animate-pulse'
+              }`}
+              title={isOnline ? 'Đang tự động lưu bài làm trên thiết bị' : 'Đang mất kết nối mạng - Bài làm được lưu tạm trên thiết bị'}
+            >
+              <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {isOnline ? 'Đã lưu nháp' : 'Mất mạng (đang lưu tạm)'}
+            </span>
+          )}
+        </div>
 
         {/* Cột phải: Bộ điều khiển chế độ xem & Nút nộp bài */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -1649,6 +1812,30 @@ export default function ExamSessionClient({
         
         {/* CỘT CHÍNH (COL-SPAN-8 / 9): NỘI DUNG BÀI LÀM */}
         <div className="lg:col-span-8 xl:col-span-9 space-y-6">
+
+          {/* Thông báo khôi phục bài làm / mất kết nối mạng */}
+          {!isTeacherPreview && (!isOnline || draftRestoredNotice) && (
+            <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs font-bold ${
+              !isOnline
+                ? 'bg-amber-500/15 border-amber-500/35 text-amber-900 dark:text-amber-200'
+                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+            }`}>
+              <span>
+                {!isOnline
+                  ? 'Bạn đang mất kết nối mạng. Đáp án vẫn được lưu tự động trên máy để làm tiếp và sẽ tự động nộp khi hết giờ nếu có mạng trở lại.'
+                  : draftRestoredNotice}
+              </span>
+              {draftRestoredNotice && isOnline && (
+                <button
+                  type="button"
+                  onClick={() => setDraftRestoredNotice(null)}
+                  className="px-2.5 py-1 rounded-lg bg-white/70 dark:bg-black/20 hover:bg-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Banner Chế độ Giáo viên Làm Thử & Kiểm tra đề */}
           {isTeacherPreview && (

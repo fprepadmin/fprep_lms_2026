@@ -61,16 +61,17 @@ export function proxy(request: NextRequest) {
   }
 
   // 4. Bảo vệ định tuyến dựa trên vai trò (Role-based Authorization)
+  // Tài khoản Admin được phép truy cập cả 3 khu vực (/admin, /teacher, /student) để kiểm tra và vận hành toàn hệ thống
   const isTeacherExamPreview =
     pathname.startsWith('/dashboard/student/exams/') &&
     pathname !== '/dashboard/student/exams' &&
     (role === 'teacher' || role === 'head_of_department' || role === 'admin');
 
-  if (pathname.startsWith('/dashboard/student') && role !== 'student' && !isTeacherExamPreview) {
+  if (pathname.startsWith('/dashboard/student') && role !== 'student' && role !== 'admin' && !isTeacherExamPreview) {
     return NextResponse.redirect(new URL(`/dashboard/${targetDashboardRole}`, request.url));
   }
   
-  if (pathname.startsWith('/dashboard/teacher') && role !== 'teacher' && role !== 'head_of_department') {
+  if (pathname.startsWith('/dashboard/teacher') && role !== 'teacher' && role !== 'head_of_department' && role !== 'admin') {
     return NextResponse.redirect(new URL(`/dashboard/${targetDashboardRole}`, request.url));
   }
 

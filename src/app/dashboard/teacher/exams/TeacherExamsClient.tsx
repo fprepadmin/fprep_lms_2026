@@ -13,7 +13,7 @@ import {
   List, LayoutGrid
 } from 'lucide-react';
 import ExamEditorModal, { QuestionData } from '@/components/exam/ExamEditorModal';
-import { QuestionType, parseMatchingOptions, parseMatchingAnswer, serializeMatchingOptionsToArray } from '@/lib/examUtils';
+import { QuestionType, parseMatchingOptions, parseMatchingAnswer, serializeMatchingOptionsToArray, cleanOptionText, normalizeOptionItem } from '@/lib/examUtils';
 import AssignExamModal, { AssignmentPayload, ClassItem } from '@/components/exam/AssignExamModal';
 import { useAutoRefreshOnExamResults } from '@/hooks/useAutoRefreshOnExamResults';
 import StudentSubmissionDetailModal, { SubmissionData } from '@/components/exam/StudentSubmissionDetailModal';
@@ -818,7 +818,11 @@ export default function TeacherExamsClient({
           question_type: q.type,
           options: q.type === 'matching'
             ? serializeMatchingOptionsToArray(q.options)
-            : (q.type === 'mcq' && Array.isArray(q.options) ? q.options.map((o: any) => o.text) : q.options),
+            : (q.type === 'mcq' && Array.isArray(q.options)
+                ? q.options.map((o: any) => cleanOptionText(o))
+                : (q.type === 'tf' && Array.isArray(q.options)
+                    ? q.options.map((o: any, i: number) => normalizeOptionItem(o, ['a', 'b', 'c', 'd'][i] || String(i + 1), true))
+                    : q.options)),
           correct_option_index: q.type === 'mcq' ? (['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) !== -1 ? ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) : 0) : 0,
           correct_answer: q.correct_answer,
           explanation: q.explanation,
@@ -891,7 +895,11 @@ export default function TeacherExamsClient({
           question_type: q.type,
           options: q.type === 'matching'
             ? serializeMatchingOptionsToArray(q.options)
-            : (q.type === 'mcq' && Array.isArray(q.options) ? q.options.map((o: any) => o.text) : q.options),
+            : (q.type === 'mcq' && Array.isArray(q.options)
+                ? q.options.map((o: any) => cleanOptionText(o))
+                : (q.type === 'tf' && Array.isArray(q.options)
+                    ? q.options.map((o: any, i: number) => normalizeOptionItem(o, ['a', 'b', 'c', 'd'][i] || String(i + 1), true))
+                    : q.options)),
           correct_option_index: q.type === 'mcq' ? (['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) !== -1 ? ['A', 'B', 'C', 'D'].indexOf(String(q.correct_answer).toUpperCase()) : 0) : 0,
           correct_answer: q.correct_answer,
           explanation: q.explanation,
@@ -3071,23 +3079,27 @@ export default function TeacherExamsClient({
             exam_type: editingExamModal.exam_type || 'test',
             subject_id: editingExamModal.subject_id
           }}
-          initialQuestions={localQuestions.filter(q => q.exam_id === editingExamModal.id).map(q => ({
-            id: q.id,
-            content: q.content,
-            type: (q.question_type || q.type || 'mcq') as any,
-            options: Array.isArray(q.options) 
-              ? q.options.map((opt: any, idx: number) => ({
-                  id: opt.id || ['A', 'B', 'C', 'D'][idx] || String(idx),
-                  text: typeof opt === 'object' && opt !== null ? opt.text : String(opt)
-                }))
-              : [],
-            correct_answer: q.correct_answer !== undefined 
-              ? q.correct_answer 
-              : (q.correct_option_index !== undefined ? ['A', 'B', 'C', 'D'][q.correct_option_index] : 'A'),
-            explanation: q.explanation || '',
-            level: (q.level || 'Nhận biết') as any,
-            points: (q as any).points !== undefined && (q as any).points !== null ? Number((q as any).points) : ((q.question_type || q.type) === 'tf' ? 1.0 : (q.question_type || q.type) === 'saq' ? 0.5 : 0.25)
-          }))}
+          initialQuestions={localQuestions.filter(q => q.exam_id === editingExamModal.id).map(q => {
+            const qType = (q.question_type || q.type || 'mcq') as any;
+            const isTfQ = qType === 'tf';
+            const fallbackIds = isTfQ ? ['a', 'b', 'c', 'd'] : ['A', 'B', 'C', 'D'];
+            return {
+              id: q.id,
+              content: q.content,
+              type: qType,
+              options: qType === 'matching'
+                ? q.options
+                : Array.isArray(q.options)
+                  ? q.options.map((opt: any, idx: number) => normalizeOptionItem(opt, fallbackIds[idx] || String(idx + 1), isTfQ))
+                  : [],
+              correct_answer: q.correct_answer !== undefined
+                ? q.correct_answer
+                : (q.correct_option_index !== undefined ? ['A', 'B', 'C', 'D'][q.correct_option_index] : 'A'),
+              explanation: q.explanation || '',
+              level: (q.level || 'Nhận biết') as any,
+              points: (q as any).points !== undefined && (q as any).points !== null ? Number((q as any).points) : (qType === 'tf' ? 1.0 : qType === 'saq' ? 0.5 : 0.25)
+            };
+          })}
           onSave={handleSaveExamModal}
         />
       )}

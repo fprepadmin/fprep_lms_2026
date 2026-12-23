@@ -30,7 +30,7 @@ export function cleanOptionText(raw: any): string {
   let cur: any = raw;
 
   let objectDepth = 0;
-  while (typeof cur === 'object' && cur !== null && objectDepth < 5) {
+  while (typeof cur === 'object' && cur !== null && objectDepth < 12) {
     if (cur.text !== undefined) cur = cur.text;
     else if (cur.content !== undefined) cur = cur.content;
     else if (cur.label !== undefined) cur = cur.label;
@@ -39,7 +39,7 @@ export function cleanOptionText(raw: any): string {
   }
 
   let stringDepth = 0;
-  while (typeof cur === 'string' && stringDepth < 5) {
+  while (typeof cur === 'string' && stringDepth < 12) {
     const trimmed = cur.trim();
     if (
       (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
@@ -74,6 +74,32 @@ export function cleanOptionText(raw: any): string {
   }
 
   return typeof cur === 'string' ? cur : String(cur ?? '');
+}
+
+/**
+ * Chuẩn hóa 1 phần tử phương án (tránh bọc JSON lồng nhau khi lưu/tải lại từ Postgres text[]).
+ */
+export function normalizeOptionItem(opt: any, fallbackId: string, lowercaseId = false): OptionItem {
+  let obj: any = opt;
+  if (typeof opt === 'string') {
+    const trimmed = opt.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        obj = JSON.parse(trimmed);
+      } catch {
+        try {
+          obj = parseAndRepairJson(trimmed);
+        } catch {
+          obj = opt;
+        }
+      }
+    }
+  }
+  const rawId = obj && typeof obj === 'object' && obj.id ? String(obj.id) : fallbackId;
+  return {
+    id: lowercaseId ? rawId.toLowerCase() : rawId.toUpperCase(),
+    text: cleanOptionText(obj),
+  };
 }
 
 function unwrapItemObject(item: any): any {

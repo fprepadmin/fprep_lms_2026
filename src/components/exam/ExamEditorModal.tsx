@@ -13,7 +13,7 @@ import {
 import MathRenderer, { cleanMathContent, fixDoubleEscapedLatex } from '@/components/MathRenderer';
 import { uploadImageToCloudinary, getImageFromClipboardEvent } from '@/lib/cloudinary';
 import { parseAndRepairJson } from '@/lib/jsonRepair';
-import { QuestionType, parseMatchingOptions, parseMatchingAnswer, isMatchingOptionsData, isMatchingAnswerData } from '@/lib/examUtils';
+import { QuestionType, parseMatchingOptions, parseMatchingAnswer, isMatchingOptionsData, isMatchingAnswerData, cleanOptionText, normalizeOptionItem } from '@/lib/examUtils';
 
 const AI_PROMPT_FPREP = `Bạn là một chuyên gia giáo dục và kỹ sư dữ liệu khảo thí cấp cao của hệ thống FPREP LMS. 
 Nhiệm vụ: Chuyển đổi chính xác 100% đề thi dưới đây sang định dạng mảng JSON chuẩn khảo thí 2026 của Bộ GD&ĐT.
@@ -333,18 +333,9 @@ export default function ExamEditorModal({
         const defaultKeys = isTf ? ['a', 'b', 'c', 'd'] : ['A', 'B', 'C', 'D'];
 
         if (parsedOptions.length > 0) {
-          parsedOptions = parsedOptions.map((opt: any, optIdx: number) => {
-            if (typeof opt === 'object' && opt !== null) {
-              return {
-                id: isTf ? String(opt.id || defaultKeys[optIdx] || String(optIdx + 1)).toLowerCase() : String(opt.id || defaultKeys[optIdx] || String(optIdx + 1)).toUpperCase(),
-                text: String(opt.text || opt.content || '')
-              };
-            }
-            return {
-              id: defaultKeys[optIdx] || String(optIdx + 1),
-              text: String(opt)
-            };
-          });
+          parsedOptions = parsedOptions.map((opt: any, optIdx: number) =>
+            normalizeOptionItem(opt, defaultKeys[optIdx] || String(optIdx + 1), isTf)
+          );
         }
 
         let ca = q.correct_answer;

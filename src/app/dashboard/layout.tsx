@@ -259,8 +259,17 @@ export default function DashboardLayout({
     ]
   };
 
-  const currentMenu = menuConfigs[user.role] || [];
-  const isStudent = user.role === 'student';
+  const activeViewRole: 'student' | 'teacher' | 'head_of_department' | 'admin' =
+    user.role === 'admin'
+      ? pathname?.startsWith('/dashboard/teacher')
+        ? 'teacher'
+        : pathname?.startsWith('/dashboard/student')
+          ? 'student'
+          : 'admin'
+      : user.role;
+
+  const currentMenu = menuConfigs[activeViewRole] || [];
+  const isStudent = activeViewRole === 'student';
   
   const getRoleBadge = (role: string) => {
     switch (role) {
@@ -398,8 +407,46 @@ export default function DashboardLayout({
             </nav>
           </div>
 
-          {/* Cụm công cụ bên phải tinh gọn (Gamification + Profile + Theme + Logout) */}
+          {/* Cụm công cụ bên phải tinh gọn (Chuyển góc nhìn cho Admin + Gamification + Profile + Theme + Logout) */}
           <div className="flex items-center gap-2.5">
+            {user.role === 'admin' && (
+              <div className={`hidden xl:flex items-center gap-1 p-1 rounded-xl border text-[11px] font-extrabold ${
+                isStudent
+                  ? 'bg-[#06123B]/55 border-white/25 text-white'
+                  : 'bg-[#F1F5F9] dark:bg-[#061226]/80 border-[#E2E8F0] dark:border-blue-900/50 text-[#64748B]'
+              }`}>
+                <Link
+                  href="/dashboard/admin"
+                  className={`px-2.5 py-1 rounded-lg transition-colors ${
+                    activeViewRole === 'admin'
+                      ? 'bg-[#1746D1] text-white shadow-2xs'
+                      : isStudent ? 'text-blue-100 hover:bg-white/15' : 'hover:text-[#14213D] dark:hover:text-white'
+                  }`}
+                >
+                  Admin
+                </Link>
+                <Link
+                  href="/dashboard/teacher"
+                  className={`px-2.5 py-1 rounded-lg transition-colors ${
+                    activeViewRole === 'teacher'
+                      ? 'bg-[#1746D1] text-white shadow-2xs'
+                      : isStudent ? 'text-blue-100 hover:bg-white/15' : 'hover:text-[#14213D] dark:hover:text-white'
+                  }`}
+                >
+                  Giáo viên
+                </Link>
+                <Link
+                  href="/dashboard/student"
+                  className={`px-2.5 py-1 rounded-lg transition-colors ${
+                    activeViewRole === 'student'
+                      ? 'bg-white text-[#0B1B55] shadow-2xs'
+                      : 'hover:text-[#14213D] dark:hover:text-white'
+                  }`}
+                >
+                  Học sinh
+                </Link>
+              </div>
+            )}
             
             {/* Gamification Capsule tinh gọn */}
             {isStudent && profileInfo && (
@@ -549,6 +596,31 @@ export default function DashboardLayout({
           </div>
 
           <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+            {user.role === 'admin' && (
+              <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-xl bg-muted/60 border border-border mb-3">
+                <Link
+                  href="/dashboard/admin"
+                  onClick={() => setSidebarOpen(false)}
+                  className={`text-center py-1.5 rounded-lg text-xs font-extrabold ${activeViewRole === 'admin' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+                >
+                  Admin
+                </Link>
+                <Link
+                  href="/dashboard/teacher"
+                  onClick={() => setSidebarOpen(false)}
+                  className={`text-center py-1.5 rounded-lg text-xs font-extrabold ${activeViewRole === 'teacher' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+                >
+                  Giáo viên
+                </Link>
+                <Link
+                  href="/dashboard/student"
+                  onClick={() => setSidebarOpen(false)}
+                  className={`text-center py-1.5 rounded-lg text-xs font-extrabold ${activeViewRole === 'student' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+                >
+                  Học sinh
+                </Link>
+              </div>
+            )}
             {currentMenu.map((item, idx) => (
               <Link
                 key={idx}
